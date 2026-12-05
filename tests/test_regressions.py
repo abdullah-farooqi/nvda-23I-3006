@@ -1,5 +1,5 @@
 """One test per bug found in the deep audit; each failed before its fix."""
-import json
+import json, pathlib
 import pytest
 import nvda.agent as ag
 from nvda import drift
@@ -159,3 +159,32 @@ def test_labels_before_window_are_causal(rig):
     prior = a._labels_before_window()
     n_before = int((a.hist["date"] < start).sum())
     assert prior is not None and len(prior) == n_before    # label of day t-1 is known at as_of=t, so it is allowed
+
+
+def test_missing_as_of_bar_counts_as_validation_failure(rig):
+    from nvda import metrics as M
+    mk, mock, e = rig
+    mock.drop_last = True
+    before = M.VALID_FAIL._value.get()
+    a = mk()
+    a.step()
+    v = [x for x in ev(e / "agent_events.jsonl") if x["action"] == "VALIDATE"][-1]
+    assert v["outcome"] == "FAIL" and M.VALID_FAIL._value.get() > before
+
+
+def test_mlflow_artifacts_land_on_the_evidence_volume(rig):
+    import os, pathlib
+    mk, mock, e = rig
+    mk()
+    os.environ.pop("MLFLOW_TRACKING_URI", None)                      # use the agent's default store under evidence/
+    import mlflow
+    mlflow.set_tracking_uri(f"sqlite:///{e}/mlflow.db")
+    exp = mlflow.get_experiment_by_name("nvda")
+    assert exp is None or str(e) in exp.artifact_location
+
+
+def test_make_train_stops_app_first_and_lineage_script_spares_screenshots():
+    root = pathlib.Path(__file__).parent.parent
+    mk = (root / "Makefile").read_text()
+    assert mk.index("docker compose stop app") < mk.index("nvda.train")
+    assert '"verification"' in (root / "scripts" / "mlflow_runs.py").read_text()

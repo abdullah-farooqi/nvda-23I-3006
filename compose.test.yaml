@@ -2,7 +2,7 @@
 # Runs the app in replay mode against a local mock of the instructor API, with its OWN evidence volume.
 services:
   mock:
-    image: i23_3006_cs_b_mlops_activity-app:latest
+    build: .
     working_dir: /app
     command: ["uvicorn", "scripts.mock_server:app", "--host", "0.0.0.0", "--port", "9000"]
     environment: { DATASET: /full/nvda.csv, START: "1200", PYTHONPATH: /app }

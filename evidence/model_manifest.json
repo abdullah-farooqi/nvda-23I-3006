@@ -1,12 +1,12 @@
 {
   "version": "nvda-v1",
   "path": "models/nvda-v1.joblib",
-  "sha256": "1a268d76d6816784fc93cbeb79e6be11c317214b5d6ac915a4c45ec8b73facde",
+  "sha256": "f9fe68e6910c3ea92d956a6e75fe3cd2a0451871bc8d5c0973c5850f4638f891",
   "trained_through": "2017-01-27",
-  "mlflow_run_id": "51a322f6038c44ba8c8b6cb6d2e0553c",
+  "mlflow_run_id": "aae92f3d5eca4565a0b368733b43b59b",
   "data_sha256": "15b1bff775cbc0267c5cd64578bcde606fea220ff40acb47a87dcc4bc60af4b5",
   "metrics": {
-    "brier": 0.24482406327772283,
+    "brier": 0.24463241903281163,
     "baseline_brier": 0.24578373015873017,
     "accuracy": 0.5969387755102041,
     "n": 196

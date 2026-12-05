@@ -5,9 +5,12 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 ev = root / "evidence"
-shutil.rmtree(ev, ignore_errors=True)
+for f in ev.glob("*") if ev.exists() else []:        # regenerate lineage only; keep evidence/verification (screenshots) and replay exports
+    if f.name not in ("verification", "replay", "slack_delivery.txt"):
+        shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink()
+ROLL = os.getenv("ROLL_NO", "23I-3006")
 os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{ev}/mlflow.db"
-ev.mkdir()
+ev.mkdir(exist_ok=True)
 sys.path.insert(0, str(root / 'src'))
 from nvda.agent import Agent
 
@@ -20,7 +23,7 @@ def snap(tag, d):
 
 with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:
     p1, p2 = snap("data-v1", Path(t1)), snap("data-v2", Path(t2))
-    a = Agent("ROLL", "offline", p1, ev)                  # boot trains + promotes initial model on v1
+    a = Agent(ROLL, "offline", p1, ev)                  # boot trains + promotes initial model on v1
     print("initial:", a.s["model"]["version"], a.s["model"]["data_sha256"][:12])
-    b = Agent("ROLL", "offline", p2, ev)                  # reload serving model
+    b = Agent(ROLL, "offline", p2, ev)                  # reload serving model
     print("retrain on v2 promoted:", b.retrain("data-v2"), b.s["model"]["version"])

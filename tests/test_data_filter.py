@@ -134,8 +134,10 @@ def test_warnings_quiet_on_normal_series(df):
 def test_real_nvda_csv_is_clean():
     import pathlib
     p = pathlib.Path(__import__("os").getenv("DATASET_PATH") or pathlib.Path(__file__).parent.parent / "data" / "nvda.csv")
-    if not p.exists():
-        pytest.skip("dataset not present")
+    try:
+        p = pathlib.Path(__import__("nvda.dataset", fromlist=["resolve"]).resolve(p, pathlib.Path(__file__).parent.parent / "dvcstore"))
+    except SystemExit:
+        pytest.skip("dataset not present and not restorable from dvcstore")
     d, issues = data.load_csv(p)
     assert issues == [] and data.data_warnings(d) == [] and len(d) > 1000
 

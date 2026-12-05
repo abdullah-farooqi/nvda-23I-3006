@@ -202,6 +202,8 @@ class Agent:
         try:
             import mlflow
             mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{self.ev}/mlflow.db"))
+            if mlflow.get_experiment_by_name("nvda") is None:      # artifacts on the persistent evidence volume, not the container's cwd
+                mlflow.create_experiment("nvda", artifact_location=(self.ev / "mlartifacts").resolve().as_uri())
             mlflow.set_experiment("nvda")
             with mlflow.start_run(run_name=trigger) as r:
                 mlflow.log_params({"model": "logistic_regression", "C": ML.C, "trigger": trigger, "data_sha256": dsha,
@@ -264,13 +266,16 @@ class Agent:
         self.cur_sha = dsha
         clean, issues = data.validate_bars(raw, as_of=asof)
         warns = data.data_warnings(clean)
+        stale = dsha is None or clean.empty or clean["date"].iloc[-1] != asof
+        if stale and not issues:
+            issues = [(None, "missing_as_of_bar")]      # valid-looking snapshot without the event's bar is still a data failure
         self.s["data_sha"] = dsha
         if issues:
             M.VALID_FAIL.inc(len(issues))
         self.emit("VALIDATE", "FAIL" if issues else "OK", {"issues": issues[:20], "n_issues": len(issues),
                                                            "warnings": warns[:20], "n_warnings": len(warns)}, eid)
         # spec: data_sha256 may be null only on INVALID_DATA, so an unhashable snapshot is an abstention too
-        if dsha is None or clean.empty or clean["date"].iloc[-1] != asof:
+        if stale:
             return self._abstain(sess, "INVALID_DATA", dsha, t0)
         # snapshot is authoritative where it has a valid bar (repairs overwrite); a date it now reports as
         # malformed keeps our earlier valid copy rather than leaving a hole
