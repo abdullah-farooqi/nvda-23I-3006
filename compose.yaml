@@ -1,3 +1,7 @@
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }     # a long replay must not fill the disk
+
 services:
   app:
     build: .
@@ -8,33 +12,45 @@ services:
       EVIDENCE_PATH: /evidence
     volumes:
       - ./data:/data:ro
+      - ./dvcstore:/dvcstore:ro      # fresh clone: CSV is restored from the packaged DVC store when data/nvda.csv is absent
       - evidence:/evidence
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 15s
       start_period: 90s      # first boot trains the initial model
   prometheus:
     image: prom/prometheus:v2.55.1
-    ports: ["9090:9090"]
+    ports: ["127.0.0.1:9090:9090"]      # monitoring UIs are local-only (Alertmanager UI can silence alerts)
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prom:/prometheus
     depends_on: [app]
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9090/-/healthy || exit 1"]
+      interval: 15s
+      retries: 5
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    ports: ["9093:9093"]
+    ports: ["127.0.0.1:9093:9093"]
     environment:
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-http://localhost/unset}
     volumes:
       - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     entrypoint: ["/bin/sh", "-c", "echo \"$$SLACK_WEBHOOK_URL\" > /tmp/slack_url && exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml"]
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9093/-/healthy || exit 1"]
+      interval: 15s
+      retries: 5
   grafana:
     image: grafana/grafana:11.3.0
-    ports: ["3001:3000"]      # 3000 is commonly taken on dev laptops
+    ports: ["127.0.0.1:3001:3000"]      # 3000 is commonly taken on dev laptops
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -44,6 +60,11 @@ services:
       - grafana:/var/lib/grafana
     depends_on: [prometheus]
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      retries: 5
   tunnel:                       # Option C: public HTTPS URL for the student API. Opt-in: docker compose --profile public up -d
     profiles: ["public"]
     image: cloudflare/cloudflared:latest

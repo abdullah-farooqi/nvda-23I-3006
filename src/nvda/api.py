@@ -7,6 +7,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .agent import Agent
 from .client import Client
+from .dataset import resolve
 
 STATE = {"agent": None}
 
@@ -21,7 +22,7 @@ def build_agent():
         if miss:
             raise SystemExit(f"replay mode requires: {', '.join(miss)}")
         client = Client(os.environ["MARKET_API_URL"], os.environ["MARKET_API_TOKEN"])
-    return Agent(os.getenv("ROLL_NO", ""), mode, os.getenv("DATASET_PATH", "/data/nvda.csv"), os.getenv("EVIDENCE_PATH", "/evidence"), client,
+    return Agent(os.getenv("ROLL_NO", ""), mode, resolve(os.getenv("DATASET_PATH", "/data/nvda.csv"), os.getenv("DVC_STORE", "/dvcstore")), os.getenv("EVIDENCE_PATH", "/evidence"), client,
                  os.getenv("SESSION_ID", ""), int(os.getenv("BARS_LIMIT", "750")), float(os.getenv("POLL_SECONDS", "5")))
 
 
