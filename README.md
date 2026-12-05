@@ -25,6 +25,14 @@ The service never needs inbound access. In replay it only makes outbound, authen
 4. Evidence on the volume: `predictions.jsonl`, `agent_events.jsonl`, `agent_receipts.jsonl`, `snapshots/` (raw received data), `models/` (artifacts), `model_manifest.json`. After the replay, `sh scripts/export_evidence.sh` copies them to `evidence/replay/`.
 A prebuilt image is published to GHCR by the CI workflow (`.github/workflows/ci.yml`) on every push to `main`.
 
+### Public URL (Option C)
+The student API can be reached over HTTPS without opening any inbound port, using a Cloudflare Quick Tunnel (no account, no domain). It is opt-in so the plain `docker compose up --build -d` is unchanged:
+```
+docker compose --profile public up -d     # starts the stack plus the tunnel
+sh scripts/public_url.sh                  # prints the public https URL and checks /health /ready /agent/status
+```
+Only the app (port 8000) is exposed; Grafana, Prometheus and Alertmanager stay private. The exposed endpoints carry no secrets. The address changes whenever the tunnel container restarts, so share the URL printed for the current run. Stop it with `docker compose --profile public stop tunnel`.
+
 ## Test / train
 `make test` (pytest in the container) and `make train` (train + gate on `DATASET_PATH`). Locally: `PYTHONPATH=src pytest tests`.
 `PYTHONPATH=src python scripts/mlflow_runs.py` regenerates the MLflow lineage (v1 -> v2 snapshot) in `evidence/`.

@@ -44,6 +44,12 @@ services:
       - grafana:/var/lib/grafana
     depends_on: [prometheus]
     restart: unless-stopped
+  tunnel:                       # Option C: public HTTPS URL for the student API. Opt-in: docker compose --profile public up -d
+    profiles: ["public"]
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8000"]    # only the app (port 8000); Grafana/Prometheus stay private
+    depends_on: [app]
+    restart: unless-stopped
 volumes:
   evidence:
   prom:

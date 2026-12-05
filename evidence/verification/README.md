@@ -19,3 +19,8 @@ Note: the "Serving model" panel can list two versions for up to 5 minutes after 
 | `backtest.json` | Walk-forward backtest of the production model on the real data: Brier, accuracy, calibration, per-year results, performance-drift false-alarm rate. |
 | `pipeline_plan_overview.jpg`, `pipeline_plan_steps_6_to_10.jpg` | The step-by-step pipeline plan page (`docs/plan/index.html`) with what each step does, which abnormal cases were probed, and the proof. |
 | AppDown alert | Verified live: stopping the app made `AppDown` pending after about 24 seconds and firing after about 56 seconds, and Alertmanager sent it to Slack. |
+
+## Public URL (Option C)
+| File | What it shows |
+|---|---|
+| `public_url_agent_status.jpg`, `public_url_ready.jpg` | The student API answering over HTTPS through the Cloudflare Quick Tunnel (`/agent/status`, `/ready`). The address is temporary and was shut down after the check. |
