@@ -24,3 +24,8 @@ Note: the "Serving model" panel can list two versions for up to 5 minutes after 
 | File | What it shows |
 |---|---|
 | `public_url_agent_status.jpg`, `public_url_ready.jpg` | The student API answering over HTTPS through the Cloudflare Quick Tunnel (`/agent/status`, `/ready`). The address is temporary and was shut down after the check. |
+
+## Real-image checks
+- `make test` inside the built image, using the mounted development CSV: 154 passed, 0 skipped.
+- `make train` inside the built image: trained on the full dataset, ran the quality gate, kept the serving model (candidate did not beat it by the margin).
+- Default stack (`docker compose up -d`, no source mounts) on the rebuilt image: app healthy, Prometheus target up, Grafana healthy.

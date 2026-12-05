@@ -133,7 +133,7 @@ def test_warnings_quiet_on_normal_series(df):
 
 def test_real_nvda_csv_is_clean():
     import pathlib
-    p = pathlib.Path(__file__).parent.parent / "data" / "nvda.csv"
+    p = pathlib.Path(__import__("os").getenv("DATASET_PATH") or pathlib.Path(__file__).parent.parent / "data" / "nvda.csv")
     if not p.exists():
         pytest.skip("dataset not present")
     d, issues = data.load_csv(p)

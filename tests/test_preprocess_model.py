@@ -171,7 +171,7 @@ def test_performance_drift_does_not_use_hindsight():
 def test_performance_drift_false_alarm_rate_on_real_walk_forward():
     import pathlib, warnings
     from nvda import data
-    p = pathlib.Path(__file__).parent.parent / "data" / "nvda.csv"
+    p = pathlib.Path(__import__("os").getenv("DATASET_PATH") or pathlib.Path(__file__).parent.parent / "data" / "nvda.csv")
     if not p.exists():
         pytest.skip("dataset not present")
     warnings.filterwarnings("ignore")
