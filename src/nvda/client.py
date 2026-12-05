@@ -5,6 +5,9 @@ class Client:
     """Thin authenticated wrapper; every method returns (http_status|None, json|None, headers)."""
 
     def __init__(self, base, token, timeout=10, transport=None):
+        base = base.strip()
+        if "://" not in base:
+            base = "http://" + base               # instructors hand out "host:port"; a missing scheme would fail every poll silently
         self.c = httpx.Client(base_url=base.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
                               transport=transport)
 

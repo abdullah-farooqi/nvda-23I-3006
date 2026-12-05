@@ -188,3 +188,24 @@ def test_make_train_stops_app_first_and_lineage_script_spares_screenshots():
     mk = (root / "Makefile").read_text()
     assert mk.index("docker compose stop app") < mk.index("nvda.train")
     assert '"verification"' in (root / "scripts" / "mlflow_runs.py").read_text()
+
+
+@pytest.mark.parametrize("given,want", [("203.0.113.5:9000", "http://203.0.113.5:9000"), (" http://h:9 ", "http://h:9"),
+                                        ("https://h/", "https://h"), ("HTTP://h:1", "HTTP://h:1")])
+def test_instructor_url_is_normalised(given, want):
+    from nvda.client import Client
+    assert str(Client(given, "t").c.base_url).rstrip("/").lower() == want.lower()
+
+
+def test_unreachable_server_is_survived_and_reason_logged_once(rig, tmp_path):
+    from nvda.client import Client
+    mk, mock, e = rig
+    a = mk()
+    a.client = Client("127.0.0.1:1", "t", timeout=1)          # nothing listens there
+    for _ in range(4):
+        a.step()
+    errs = [x for x in ev(e / "agent_events.jsonl") if x["outcome"] == "POLL_FAILED"]
+    assert a.s["state"] == "POLL_ERROR" and len(errs) == 1 and errs[0]["details"]["reason"] == "ConnectError"
+    a.client = mock                                           # server comes up: next poll recovers and predicts by itself
+    a.step()
+    assert a.s["state"] == "OPEN" and "poll_err" not in a.s and len(ev(e / "predictions.jsonl")) == 1

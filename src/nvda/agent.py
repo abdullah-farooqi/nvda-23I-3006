@@ -401,7 +401,12 @@ class Agent:
         st, sess, _ = self.client.session()
         if st != 200 or not isinstance(sess, dict) or not sess.get("phase"):
             self.s["state"] = "POLL_ERROR"
+            why = f"HTTP_{st}" if st else (sess or {}).get("error", "transport") if isinstance(sess, dict) else "transport"
+            if why != self.s.get("poll_err"):              # say why once per change (wrong IP, bad token, server down), not every poll
+                self.s["poll_err"] = why
+                self.emit("ERROR", "POLL_FAILED", {"reason": why}, None)
             return None
+        self.s.pop("poll_err", None)
         if sess.get("session_id"):
             self.session_id = sess["session_id"]          # the server's session is authoritative for predictions and evidence
         ph = sess["phase"]

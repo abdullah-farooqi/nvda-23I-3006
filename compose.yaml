@@ -39,9 +39,11 @@ services:
     ports: ["127.0.0.1:9093:9093"]
     environment:
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-http://localhost/unset}
+      ROLL_NO: ${ROLL_NO:-unknown}
     volumes:
-      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-    entrypoint: ["/bin/sh", "-c", "echo \"$$SLACK_WEBHOOK_URL\" > /tmp/slack_url && exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml"]
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.tmpl.yml:ro
+    # webhook and roll number are injected at start, so neither is stored in the repo; every Slack message names the student
+    entrypoint: ["/bin/sh", "-c", "echo \"$$SLACK_WEBHOOK_URL\" > /tmp/slack_url && sed \"s/__ROLL_NO__/$$ROLL_NO/g\" /etc/alertmanager/alertmanager.tmpl.yml > /tmp/alertmanager.yml && exec /bin/alertmanager --config.file=/tmp/alertmanager.yml"]
     restart: unless-stopped
     logging: *logging
     healthcheck:

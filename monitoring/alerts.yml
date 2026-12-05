@@ -4,17 +4,17 @@ groups:
       - alert: DataQualityFailure
         expr: increase(nvda_data_validation_failures_total[10m]) > 0
         labels: { severity: warning }
-        annotations: { summary: "Invalid market data received ({{ $value }} bad rows in 10m)" }
+        annotations: { summary: "Invalid market data received ({{ $value | printf \"%.0f\" }} bad rows in 10m)", description: "Bad rows were dropped, a bad newest bar makes the event ABSTAINED. Check: docker compose logs app; evidence/snapshots." }
       - alert: DriftDetected
         expr: nvda_drift_detected == 1
         labels: { severity: warning }
-        annotations: { summary: "Data/performance drift flagged; retraining is automatic" }
+        annotations: { summary: "Data/performance drift flagged; retraining is automatic", description: "Check: /agent/status, Grafana drift panel, evidence agent_events (RETRAIN, QUALITY_CHECK, PROMOTE or REJECT)." }
       - alert: SubmissionFailures
         expr: increase(nvda_submission_failures_total[5m]) > 0
         labels: { severity: critical }
-        annotations: { summary: "Prediction submissions failing" }
+        annotations: { summary: "Prediction submissions failing", description: "Retries reuse the saved payload. Check the instructor API status and token: docker compose logs app." }
       - alert: AppDown
         expr: up{job="nvda-app"} == 0
         for: 30s
         labels: { severity: critical }
-        annotations: { summary: "NVDA service is not scrapeable" }
+        annotations: { summary: "NVDA service is not scrapeable", description: "Container down or unhealthy. Check: docker compose ps; docker compose logs app; docker compose up -d." }

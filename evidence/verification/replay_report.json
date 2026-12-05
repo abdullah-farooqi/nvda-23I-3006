@@ -28,7 +28,7 @@
   {
    "scenario": "S2c DataQualityFailure alert raised in Prometheus",
    "pass": true,
-   "detail": "{'DataQualityFailure': 'firing', 'SubmissionFailures': 'firing'}"
+   "detail": "{'DataQualityFailure': 'firing'}"
   },
   {
    "scenario": "S3 503x2 then accepted (retry, one accepted record)",
@@ -68,7 +68,7 @@
   {
    "scenario": "S6c DriftDetected alert raised",
    "pass": true,
-   "detail": "{'DataQualityFailure': 'firing', 'DriftDetected': 'firing', 'SubmissionFailures': 'firing'}"
+   "detail": "{'DataQualityFailure': 'firing', 'DriftDetected': 'firing'}"
   },
   {
    "scenario": "S6d predictions continue during/after retrain",
@@ -78,12 +78,12 @@
   {
    "scenario": "S7 Alertmanager delivered to Slack (notification counter up, no failures)",
    "pass": true,
-   "detail": "slack before=(2.0, 0.0) after=(3.0, 0.0)"
+   "detail": "slack before=(0.0, 0.0) after=(1.0, 0.0)"
   },
   {
    "scenario": "S8 FINISHED state, no further predictions",
    "pass": true,
-   "detail": "{'roll_no': '23I-3006', 'last_event_id': 'evt-1210', 'state': 'FINISHED', 'last_action': 'SUBMIT', 'model_version': 'nvda-v1', 'drift_detected': True, 'last_receipt_id': 'dbb6b5bae24558def9caab676bd473b2'}"
+   "detail": "{'roll_no': '23I-3006', 'last_event_id': 'evt-1210', 'state': 'FINISHED', 'last_action': 'SUBMIT', 'model_version': 'nvda-v1', 'drift_detected': True, 'last_receipt_id': '82a02d71333161c109e1997b763c13f2'}"
   }
  ],
  "final_mock_stats": {
@@ -126,7 +126,7 @@
   "nvda_model_retrains_total{outcome=\"rejected\"}": 1.0,
   "nvda_model_retrains_total{outcome=\"failed\"}": 0.0,
   "nvda_prediction_latency_seconds_count": 5.0,
-  "nvda_prediction_latency_seconds_sum": 0.26863741874694824,
+  "nvda_prediction_latency_seconds_sum": 0.2943894863128662,
   "nvda_submission_failures_total": 0.0,
   "nvda_drift_statistic": 0.968,
   "nvda_model_info{version=\"nvda-v1\"}": 1.0,
