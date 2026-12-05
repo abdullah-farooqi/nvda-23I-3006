@@ -66,3 +66,20 @@ def test_promotion_and_fallback(df):
     # identical candidate cannot beat incumbent by the margin -> rejected, incumbent keeps serving
     ok2, d2 = model.gate(inc, inc, h)
     assert ok2 is False and d2["candidate_brier"] == d2["incumbent_brier"]
+
+
+def test_drift_detects_shift_not_noise():
+    from nvda import drift
+    base = synth(400, seed=1)
+    assert drift.data_drift(base)[0] is False
+    shifted = synth(400, seed=1)
+    shifted.loc[shifted.index[-30:], "volume"] *= 20           # volume shock
+    det, d = drift.data_drift(shifted)
+    assert det and d["feature"] == "log_volume"
+
+
+def test_performance_drift():
+    from nvda import drift
+    bad = [(0.9, 0)] * 10 + [(0.1, 1)] * 10
+    assert drift.performance_drift(bad)[0] is True
+    assert drift.performance_drift(bad[:5])[0] is False
