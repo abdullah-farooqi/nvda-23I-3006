@@ -1,0 +1,20 @@
+groups:
+  - name: nvda
+    rules:
+      - alert: DataQualityFailure
+        expr: increase(nvda_data_validation_failures_total[10m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Invalid market data received ({{ $value }} bad rows in 10m)" }
+      - alert: DriftDetected
+        expr: nvda_drift_detected == 1
+        labels: { severity: warning }
+        annotations: { summary: "Data/performance drift flagged; retraining is automatic" }
+      - alert: SubmissionFailures
+        expr: increase(nvda_submission_failures_total[5m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Prediction submissions failing" }
+      - alert: AppDown
+        expr: up{job="nvda-app"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "NVDA service is not scrapeable" }

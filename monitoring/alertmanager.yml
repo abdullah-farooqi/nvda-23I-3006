@@ -1,0 +1,12 @@
+route:
+  receiver: slack
+  group_by: [alertname]
+  group_wait: 5s
+  repeat_interval: 1h
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /tmp/slack_url      # written from $SLACK_WEBHOOK_URL at container start; never in Git
+        send_resolved: true
+        title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+        text: "{{ range .Alerts }}{{ .Annotations.summary }}\n{{ end }}"
