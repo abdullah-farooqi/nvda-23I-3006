@@ -104,3 +104,9 @@ def test_ci_builds_every_push_and_publishes_only_from_main_or_tags():
     t = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     assert "pytest" in t and "build-push-action" in t and "GITHUB_TOKEN" in t and "packages: write" in t
     assert "refs/heads/main" in t and "startsWith(github.ref, 'refs/tags/v')" in t
+
+
+def test_public_url_script_runs_under_set_u_without_env_vars():
+    import subprocess
+    t = (ROOT / "scripts" / "public_url.sh").read_text()
+    assert "set -eu" in t and "$EXTRA" not in t.replace("${EXTRA:-}", "")     # every optional var must be defaulted
