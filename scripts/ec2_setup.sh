@@ -4,6 +4,11 @@
 # Optional replay values: DATA_MODE=replay MARKET_API_URL=... MARKET_API_TOKEN=... SESSION_ID=...
 # Safe to re-run. Never prints the webhook or token. Never runs "down -v".
 set -eu
+# Guard FIRST, before any change: this makes system changes (swap, docker, /etc/fstab) and is only for the EC2 instance.
+if ! grep -q "Amazon Linux" /etc/os-release 2>/dev/null || ! command -v dnf >/dev/null 2>&1; then
+  echo "STOP: this script is for the Amazon Linux EC2 instance, not this machine. Nothing was changed." >&2
+  exit 1
+fi
 : "${ROLL_NO:?set ROLL_NO}"
 REPO=https://github.com/abdullah-farooqi/nvda-23I-3006.git
 DIR=${DIR:-$HOME/nvda-23I-3006}

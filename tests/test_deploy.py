@@ -116,3 +116,12 @@ def test_make_test_mounts_the_repo_because_the_image_lacks_deploy_files():
     mk = (ROOT / "Makefile").read_text()
     line = [l for l in mk.splitlines() if "pytest" in l][0]
     assert '$(CURDIR):/app' in line and "tests" in line          # test_deploy/test_drift_versions read compose.yaml, scripts/, monitoring/
+
+
+def test_ec2_script_refuses_non_amazon_linux_before_any_sudo():
+    t = (ROOT / "scripts" / "ec2_setup.sh").read_text()
+    assert t.index("Amazon Linux") < t.index("sudo ")              # the guard runs before the first system change
+    import subprocess
+    r = subprocess.run(["sh", str(ROOT / "scripts" / "ec2_setup.sh")], env={"ROLL_NO": "x", "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    if "Amazon Linux" not in pathlib.Path("/etc/os-release").read_text():     # on this dev machine / CI runner it must stop, changing nothing
+        assert r.returncode == 1 and "Nothing was changed" in r.stderr
