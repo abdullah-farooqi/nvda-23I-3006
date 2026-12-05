@@ -1,7 +1,7 @@
 {
   "challenge_path": "challenge.md",
-  "roll_no": "REPLACE_WITH_ROLL_NO",
-  "repo_url": "REPLACE_WITH_REPO_URL",
+  "roll_no": "23I-3006",
+  "repo_url": "https://github.com/abdullah-farooqi/nvda-23I-3006.git",
   "plan_path": "PLAN.md",
   "compose_path": "compose.yaml",
   "test_command": "make test",

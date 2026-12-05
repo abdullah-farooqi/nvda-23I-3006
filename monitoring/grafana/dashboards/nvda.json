@@ -25,7 +25,7 @@
    "targets": [
     {
      "expr": "nvda_predictions_total",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "{{status}}",
      "refId": "A"
     }
    ]
@@ -47,7 +47,7 @@
    "targets": [
     {
      "expr": "histogram_quantile(0.95, sum(rate(nvda_prediction_latency_seconds_bucket[5m])) by (le))",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "p95",
      "refId": "A"
     }
    ],
@@ -75,7 +75,7 @@
    "targets": [
     {
      "expr": "nvda_submission_failures_total",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "failures",
      "refId": "A"
     }
    ]
@@ -97,7 +97,7 @@
    "targets": [
     {
      "expr": "nvda_data_validation_failures_total",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "bad rows",
      "refId": "A"
     }
    ]
@@ -119,7 +119,7 @@
    "targets": [
     {
      "expr": "nvda_drift_detected",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "drift",
      "refId": "A"
     }
    ]
@@ -141,7 +141,7 @@
    "targets": [
     {
      "expr": "nvda_drift_statistic",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "KS statistic",
      "refId": "A"
     }
    ]
@@ -163,7 +163,7 @@
    "targets": [
     {
      "expr": "nvda_model_retrains_total",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "{{outcome}}",
      "refId": "A"
     }
    ]
@@ -185,10 +185,16 @@
    "targets": [
     {
      "expr": "nvda_model_info == 1",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
-     "refId": "A"
+     "legendFormat": "{{version}}",
+     "refId": "A",
+     "instant": true
     }
-   ]
+   ],
+   "options": {
+    "textMode": "name",
+    "colorMode": "none",
+    "graphMode": "none"
+   }
   },
   {
    "id": 9,
@@ -207,7 +213,7 @@
    "targets": [
     {
      "expr": "nvda_rolling_brier",
-     "legendFormat": "{{status}}{{outcome}}{{version}}",
+     "legendFormat": "Brier",
      "refId": "A"
     }
    ]

@@ -1,0 +1,25 @@
+# Replay test rig: docker compose -f compose.yaml -f compose.test.yaml up -d
+# Runs the app in replay mode against a local mock of the instructor API, with its OWN evidence volume.
+services:
+  mock:
+    image: i23_3006_cs_b_mlops_activity-app:latest
+    working_dir: /app
+    command: ["uvicorn", "scripts.mock_server:app", "--host", "0.0.0.0", "--port", "9000"]
+    environment: { DATASET: /full/nvda.csv, START: "1200", PYTHONPATH: /app }
+    volumes: ["./scripts:/app/scripts:ro", "./data:/full:ro", "./src:/app/src:ro"]
+    ports: ["9000:9000"]
+  app:
+    environment:
+      DATA_MODE: replay
+      MARKET_API_URL: http://mock:9000
+      MARKET_API_TOKEN: devtoken
+      SESSION_ID: dev-01
+      POLL_SECONDS: "1"
+    volumes:
+      - ./.test/dev:/data:ro
+      - ./src:/app/src:ro          # test the working tree without rebuilding the image
+      - evidence:/evidence
+    depends_on: [mock]
+volumes:
+  evidence:
+    name: nvda_test_evidence

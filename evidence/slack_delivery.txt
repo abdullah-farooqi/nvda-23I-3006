@@ -1,0 +1,8 @@
+# Alertmanager Slack delivery evidence, 2026-12-05T06:53:52Z (webhook redacted)
+alertmanager_notifications_failed_total{integration="slack",reason="clientError"} 0
+alertmanager_notifications_failed_total{integration="slack",reason="contextCanceled"} 0
+alertmanager_notifications_failed_total{integration="slack",reason="contextDeadlineExceeded"} 0
+alertmanager_notifications_failed_total{integration="slack",reason="other"} 0
+alertmanager_notifications_failed_total{integration="slack",reason="serverError"} 0
+alertmanager_notifications_total{integration="slack"} 1
+[{"annotations":{"summary":"Test alert from NVDA service (2026-12-05T06:53:52Z)"},"endsAt":"2026-12-05T06:58:53.002Z","fingerprint":"a1fe52c20f27fb81","receivers":[{"name":"slack"}],"startsAt":"2026-12-05T06:53:53.002Z","status":{"inhibitedBy":[],"silencedBy":[],"state":"active"},"updatedAt":"2026-12-05T06:53:53.002Z","labels":{"alertname":"DriftDetected","severity":"warning","source":"manual-delivery-test"}}]

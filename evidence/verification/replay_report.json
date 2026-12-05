@@ -1,0 +1,136 @@
+{
+ "results": [
+  {
+   "scenario": "S0 listener auto-started, first event accepted",
+   "pass": true,
+   "detail": "predictions=1 evidence=8"
+  },
+  {
+   "scenario": "S1 clean events: one accepted prediction per event",
+   "pass": true,
+   "detail": "predictions=4 posts=4"
+  },
+  {
+   "scenario": "S1b repeated polls are not new decisions",
+   "pass": true,
+   "detail": "posts=4"
+  },
+  {
+   "scenario": "S2 malformed latest bar abstains INVALID_DATA",
+   "pass": true,
+   "detail": "statuses=[['ABSTAINED', 'INVALID_DATA'], ['PREDICTED', 'OK']]"
+  },
+  {
+   "scenario": "S2b validation failure + ABSTAINED counters",
+   "pass": true,
+   "detail": "{'nvda_predictions_total{status=\"ABSTAINED\"}': 1.0, 'nvda_data_validation_failures_total': 1.0}"
+  },
+  {
+   "scenario": "S2c DataQualityFailure alert raised in Prometheus",
+   "pass": true,
+   "detail": "{'DataQualityFailure': 'firing', 'SubmissionFailures': 'firing'}"
+  },
+  {
+   "scenario": "S3 503x2 then accepted (retry, one accepted record)",
+   "pass": true,
+   "detail": "posts=8 predictions=6 failures=2.0"
+  },
+  {
+   "scenario": "S4 restart: no new decision/POST, same model, listener resumed",
+   "pass": true,
+   "detail": "before=(6, 8, 'nvda-v1') after=(6, 8, 'nvda-v1')"
+  },
+  {
+   "scenario": "S4b listener continues after restart",
+   "pass": true,
+   "detail": "predictions=7"
+  },
+  {
+   "scenario": "S5 evidence outage: predictions still accepted on time",
+   "pass": true,
+   "detail": "took=4.0s"
+  },
+  {
+   "scenario": "S5b evidence backlog drains after outage",
+   "pass": true,
+   "detail": "evidence 35->41"
+  },
+  {
+   "scenario": "S6 drift detected -> retrain requested -> trained -> gated",
+   "pass": true,
+   "detail": "['ABSTAIN', 'DRIFT_CHECK', 'FETCH', 'PREDICT', 'PROMOTE', 'QUALITY_CHECK', 'RETRAIN_REQUESTED', 'SUBMIT', 'TRAIN', 'VALIDATE']"
+  },
+  {
+   "scenario": "S6b promoted-or-rejected recorded + drift gauge",
+   "pass": true,
+   "detail": "{'nvda_drift_detected': 1.0, 'nvda_model_retrains_total{outcome=\"promoted\"}': 0.0, 'nvda_model_retrains_total{outcome=\"rejected\"}': 1.0, 'nvda_model_retrains_total{outcome=\"failed\"}': 0.0, 'nvda_drift_statistic': 0.972}"
+  },
+  {
+   "scenario": "S6c DriftDetected alert raised",
+   "pass": true,
+   "detail": "{'DataQualityFailure': 'firing', 'DriftDetected': 'firing', 'SubmissionFailures': 'firing'}"
+  },
+  {
+   "scenario": "S6d predictions continue during/after retrain",
+   "pass": true,
+   "detail": "predictions=11"
+  },
+  {
+   "scenario": "S7 Alertmanager delivered to Slack (notification counter up, no failures)",
+   "pass": true,
+   "detail": "slack before=(2.0, 0.0) after=(3.0, 0.0)"
+  },
+  {
+   "scenario": "S8 FINISHED state, no further predictions",
+   "pass": true,
+   "detail": "{'roll_no': '23I-3006', 'last_event_id': 'evt-1210', 'state': 'FINISHED', 'last_action': 'SUBMIT', 'model_version': 'nvda-v1', 'drift_detected': True, 'last_receipt_id': 'dbb6b5bae24558def9caab676bd473b2'}"
+  }
+ ],
+ "final_mock_stats": {
+  "predictions": 11,
+  "evidence": 61,
+  "event": "evt-1210",
+  "phase": "FINISHED",
+  "pred_posts": 13,
+  "evid_posts": 63,
+  "evidence_actions": [
+   "ABSTAIN",
+   "DRIFT_CHECK",
+   "FETCH",
+   "PREDICT",
+   "PROMOTE",
+   "QUALITY_CHECK",
+   "REJECT",
+   "RETRAIN_REQUESTED",
+   "SUBMIT",
+   "TRAIN",
+   "VALIDATE"
+  ],
+  "statuses": [
+   [
+    "ABSTAINED",
+    "INVALID_DATA"
+   ],
+   [
+    "PREDICTED",
+    "OK"
+   ]
+  ]
+ },
+ "final_metrics": {
+  "nvda_predictions_total{status=\"PREDICTED\"}": 5.0,
+  "nvda_predictions_total{status=\"ABSTAINED\"}": 0.0,
+  "nvda_data_validation_failures_total": 0.0,
+  "nvda_drift_detected": 1.0,
+  "nvda_model_retrains_total{outcome=\"promoted\"}": 0.0,
+  "nvda_model_retrains_total{outcome=\"rejected\"}": 1.0,
+  "nvda_model_retrains_total{outcome=\"failed\"}": 0.0,
+  "nvda_prediction_latency_seconds_count": 5.0,
+  "nvda_prediction_latency_seconds_sum": 0.26863741874694824,
+  "nvda_submission_failures_total": 0.0,
+  "nvda_drift_statistic": 0.968,
+  "nvda_model_info{version=\"nvda-v1\"}": 1.0,
+  "nvda_rolling_brier": 0.25953859578420563,
+  "nvda_evidence_failures_total": 2.0
+ }
+}

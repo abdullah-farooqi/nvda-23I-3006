@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 
 TOKEN, SID = os.getenv("MOCK_TOKEN", "devtoken"), os.getenv("MOCK_SESSION", "dev-01")
 df = pd.read_csv(os.getenv("DATASET", "data/nvda.csv"))
-S = {"i": int(os.getenv("START", len(df) - 40)), "phase": "OPEN", "corrupt": False, "preds": {}, "evid": {}}
+S = {"i": int(os.getenv("START", len(df) - 40)), "phase": "OPEN", "corrupt": False, "preds": {}, "evid": {},
+     "corrupt_next": False, "fail_pred": 0, "fail_evid": 0, "pred_posts": 0, "evid_posts": 0}
 app = FastAPI()
 
 
@@ -46,6 +47,10 @@ def bars(limit: int = 750, authorization: str = Header(None)):
 async def pred(r: Request, authorization: str = Header(None)):
     auth(authorization)
     p = await r.json()
+    S["pred_posts"] += 1
+    if S["fail_pred"] > 0:
+        S["fail_pred"] -= 1
+        return JSONResponse({"error_code": "UNAVAILABLE", "message": "x"}, 503)
     old = S["preds"].get(p.get("event_id"))
     if old is None:
         S["preds"][p["event_id"]] = (p, {"receipt_id": os.urandom(16).hex(), "accepted_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "ACCEPTED"})
@@ -57,6 +62,10 @@ async def pred(r: Request, authorization: str = Header(None)):
 async def evid(r: Request, authorization: str = Header(None)):
     auth(authorization)
     e = await r.json()
+    S["evid_posts"] += 1
+    if S["fail_evid"] > 0:
+        S["fail_evid"] -= 1
+        return JSONResponse({"error_code": "UNAVAILABLE", "message": "x"}, 503)
     old = S["evid"].get(e["evidence_id"])
     if old is None:
         S["evid"][e["evidence_id"]] = (e, {"receipt_id": os.urandom(16).hex(), "accepted_at": "now", "status": "ACCEPTED"})
@@ -66,13 +75,14 @@ async def evid(r: Request, authorization: str = Header(None)):
 
 @app.post("/admin/next")
 def nxt():
-    S["i"] += 1; S["corrupt"] = False; S["phase"] = "OPEN"
+    S["i"] += 1; S["corrupt"] = S["corrupt_next"]; S["corrupt_next"] = False; S["phase"] = "OPEN"
     return {"event": eid()}
 
 
 @app.post("/admin/corrupt")
 def corrupt():
-    S["corrupt"] = True
+    """Corrupt the latest bar of the NEXT released event."""
+    S["corrupt_next"] = True
     return {"ok": True}
 
 
@@ -82,6 +92,22 @@ def finish():
     return {"ok": True}
 
 
+@app.post("/admin/shock")
+def shock(mult: float = 30.0, back: int = 35):
+    """Volume regime shift from `back` sessions ago onward (the served snapshot is authoritative)."""
+    df.loc[S["i"] - back:, "volume"] = (df.loc[S["i"] - back:, "volume"] * mult).astype("int64")
+    return {"ok": True}
+
+
+@app.post("/admin/fail")
+def fail(predictions: int = 0, evidence: int = 0):
+    S["fail_pred"], S["fail_evid"] = predictions, evidence
+    return {"fail_pred": predictions, "fail_evid": evidence}
+
+
 @app.get("/admin/stats")
 def stats():
-    return {"predictions": len(S["preds"]), "evidence": len(S["evid"]), "event": eid()}
+    return {"predictions": len(S["preds"]), "evidence": len(S["evid"]), "event": eid(), "phase": S["phase"],
+            "pred_posts": S["pred_posts"], "evid_posts": S["evid_posts"],
+            "evidence_actions": sorted({e[0]["action"] for e in S["evid"].values()}),
+            "statuses": sorted({(p[0]["status"], p[0]["reason_code"]) for p in S["preds"].values()})}
