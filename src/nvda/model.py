@@ -1,5 +1,6 @@
 import joblib
 import numpy as np
+from sklearn.base import BaseEstimator, TransformerMixin
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss
@@ -39,9 +40,25 @@ def evaluate(model, X, y, history_labels):
 HALF_LIFE = 250        # rows: a row this old counts half as much, so a recent regime shift is visible to a retrain
 
 
+class Winsorize(BaseEstimator, TransformerMixin):
+    """Clip each feature to the training 1st-99th percentile so one extreme day (or a malformed-but-valid bar)
+    cannot dominate the scaler or the fit. Bounds come from training data only."""
+
+    def fit(self, X, y=None):
+        self.lo_, self.hi_ = np.percentile(X, [1, 99], axis=0)
+        return self
+
+    def transform(self, X):
+        return np.clip(X, self.lo_, self.hi_)
+
+
+def _pipe(C):
+    return make_pipeline(Winsorize(), StandardScaler(), LogisticRegression(C=C, max_iter=500))
+
+
 def _fit(X, y, C):
     w = 0.5 ** ((len(y) - 1 - np.arange(len(y))) / HALF_LIFE)
-    return make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=500)).fit(X, y, logisticregression__sample_weight=w)
+    return _pipe(C).fit(X, y, logisticregression__sample_weight=w)
 
 
 def train(df, C=C):

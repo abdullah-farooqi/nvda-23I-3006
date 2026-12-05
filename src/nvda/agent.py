@@ -37,7 +37,7 @@ class Agent:
             "outbox": [], "seq": 0, "last_event_id": None, "state": "STARTING", "last_action": None,
             "last_receipt_id": None, "drift_detected": False, "latest": None, "session_id": session_id, "data_sha": None}
         self.session_id = session_id or self.s.get("session_id", "")
-        self.hist, _ = data.load_csv(dataset)
+        self.hist, boot_issues = data.load_csv(dataset)
         hp = self.ev / "history.csv"
         if hp.exists():
             self.hist = pd.read_csv(hp)
@@ -47,6 +47,9 @@ class Agent:
         self.training = False
         self.latest_payload = None
         self._boot_model()
+        if boot_issues:
+            M.VALID_FAIL.inc(len(boot_issues))
+            self.emit("VALIDATE", "DATASET_ROWS_DROPPED", {"n_issues": len(boot_issues), "issues": boot_issues[:20], "source": "dataset"})
 
     # ---------- persistence / evidence ----------
     def save(self):
@@ -222,23 +225,26 @@ class Agent:
             return False
         if (body.get("session_id"), body.get("event_id"), body.get("as_of")) != (sess["session_id"], eid, asof):
             return False                         # event changed mid-flight: discard, re-poll
-        raw = body["bars"]
-        (self.ev / "snapshots" / f"{eid}.json").write_text(json.dumps(body, allow_nan=False))
-        self.emit("FETCH", "OK", {"rows": len(raw), "snapshot": f"snapshots/{eid}.json"}, eid)
+        raw = body.get("bars")
+        (self.ev / "snapshots" / f"{eid}.json").write_text(json.dumps(body, allow_nan=False, default=str))
+        self.emit("FETCH", "OK", {"rows": len(raw) if isinstance(raw, list) else None, "snapshot": f"snapshots/{eid}.json"}, eid)
         try:
             dsha = data.canonical_sha256(raw)
         except Exception:
             dsha = None
-        clean, issues = data.validate_bars(raw)
+        clean, issues = data.validate_bars(raw, as_of=asof)
+        warns = data.data_warnings(clean)
         self.s["data_sha"] = dsha
         if issues:
             M.VALID_FAIL.inc(len(issues))
-        self.emit("VALIDATE", "FAIL" if issues else "OK", {"issues": issues[:20], "n_issues": len(issues)}, eid)
-        if clean.empty or clean["date"].iloc[-1] != asof:   # also catches a snapshot that stops before as_of
+        self.emit("VALIDATE", "FAIL" if issues else "OK", {"issues": issues[:20], "n_issues": len(issues),
+                                                           "warnings": warns[:20], "n_warnings": len(warns)}, eid)
+        # spec: data_sha256 may be null only on INVALID_DATA, so an unhashable snapshot is an abstention too
+        if dsha is None or clean.empty or clean["date"].iloc[-1] != asof:
             return self._abstain(sess, "INVALID_DATA", dsha, t0)
-        # snapshot authoritative for covered dates; keep older valid local history outside them
-        lo = min((b.get("date") for b in raw if isinstance(b.get("date"), str)), default=asof)
-        merged = pd.concat([self.hist[self.hist["date"] < lo], clean]).drop_duplicates("date", keep="last")
+        # snapshot is authoritative where it has a valid bar (repairs overwrite); a date it now reports as
+        # malformed keeps our earlier valid copy rather than leaving a hole
+        merged = pd.concat([self.hist, clean]).drop_duplicates("date", keep="last")
         self.hist = merged.sort_values("date").reset_index(drop=True)
         self.hist.to_csv(self.ev / "history.csv", index=False)
         self._mature()
@@ -349,10 +355,8 @@ class Agent:
         elif ph == "FINISHED":
             st2, b, _ = self.client.bars(self.bars_limit)
             if st2 == 200 and b and b.get("bars"):
-                clean, _ = data.validate_bars(b["bars"])
-                lo = clean["date"].min() if len(clean) else None
-                if lo:
-                    self.hist = pd.concat([self.hist[self.hist["date"] < lo], clean]).sort_values("date").reset_index(drop=True)
+                clean, _ = data.validate_bars(b["bars"], as_of=b.get("as_of"))
+                self.hist = pd.concat([self.hist, clean]).drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
                 self._mature()
                 self.s["settled"] = sess["session_id"]
                 self.poll = max(self.poll, 15)             # nothing left to predict; slow, evidence-only polling

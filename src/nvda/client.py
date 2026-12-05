@@ -4,8 +4,9 @@ import httpx
 class Client:
     """Thin authenticated wrapper; every method returns (http_status|None, json|None, headers)."""
 
-    def __init__(self, base, token, timeout=10):
-        self.c = httpx.Client(base_url=base.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+    def __init__(self, base, token, timeout=10, transport=None):
+        self.c = httpx.Client(base_url=base.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
+                              transport=transport)
 
     def _do(self, method, path, **kw):
         try:

@@ -3,7 +3,7 @@ class Mock:
     def __init__(self, full, start, sid="s1"):
         self.full, self.i, self.sid, self.phase = full, start, sid, "OPEN"
         self.preds, self.events, self.fail_next, self.corrupt = {}, [], [], {}
-        self.evid_fail, self.drop_last, self.bars_calls = [], False, 0
+        self.evid_fail, self.drop_last, self.bars_calls, self.mismatch, self.mutate = [], False, 0, False, None
 
     @property
     def eid(self):
@@ -28,7 +28,10 @@ class Mock:
         for k, f in self.corrupt.items():
             if k < len(rows):
                 f(rows[k])
-        return 200, {"session_id": self.sid, "event_id": self.eid, "as_of": self.full.date.iloc[self.i], "bars": rows}, {}
+        if self.mutate:
+            rows = self.mutate(rows)
+        eid = "evt-OTHER" if self.mismatch else self.eid
+        return 200, {"session_id": self.sid, "event_id": eid, "as_of": self.full.date.iloc[self.i], "bars": rows}, {}
 
     def post_prediction(self, p):
         if self.fail_next:

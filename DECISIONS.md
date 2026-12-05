@@ -43,3 +43,13 @@ Exact envelope persisted before POST; on restart a pending envelope is re-sent i
 - Retrain fit uses recency weights (half-life 250 rows) so a recent shift is visible to the candidate; both DVC snapshots stay at/below baseline Brier (v1 .2448 vs .2458, v2 .2452 vs .2499). Chosen after seeing holdout results (same caveat as C).
 - A drift alert that stays active re-requests retraining every 20 events (covers a rejected first attempt).
 - Agent step holds the state lock so the retrain thread never serialises state mid-mutation.
+
+## Data filtration and preprocessing (v3, from deep audit)
+Fuzzing the validator found real bugs: a non-dict row or list-valued date raised and would have skipped the whole event; volume 1e30, prices 1e300, date `2025-3-6` and rows dated after `as_of` were accepted. Fixed in `data.py`:
+- strict ISO date regex, finite numbers only (bool/inf/NaN/huge ints rejected), price in (0, 1e6], volume integer in [0, 1e12], OHLC ordering, duplicates drop all copies, rows dated after `as_of` dropped (leak guard), non-list `bars` -> everything invalid. The validator never raises.
+- Suspicious-but-valid patterns (|log return| > 0.35 in one day = possible unadjusted split; calendar gap > 10 days) are **kept and reported** as warnings in the VALIDATE evidence, not dropped: instructor-injected valid shifts must not cause abstentions.
+- A snapshot that cannot be hashed (so `data_sha256` would be null) abstains INVALID_DATA, as the spec only allows null hash there. The newest clean bar must equal `as_of`, otherwise INVALID_DATA (no stale-history prediction).
+- A date the snapshot now reports as malformed keeps our earlier valid copy; a valid snapshot bar overwrites ours (repairs).
+- Dataset rows dropped at boot are reported (VALIDATE / DATASET_ROWS_DROPPED + metric).
+- Model preprocessing: percentile (1-99) winsorizing fitted on training data only, then standardization; recency weights (half-life 250). Real NVDA CSV: 0 rejected rows, 0 warnings.
+- Test suite: 131 tests incl. fuzzing, contract checks (hashes recomputed from archived artifacts), and manual mutation checks (re-introducing 6 bugs made tests fail; one gap - resend of a stored pending payload - was found and the test strengthened).
