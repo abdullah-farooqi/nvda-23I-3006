@@ -12,3 +12,10 @@ Taken from the running Compose stack (app, mock API, Prometheus, Alertmanager, G
 | `slack_notification_counters.txt` | Alertmanager's own counters for the Slack integration (notifications sent, failures = 0). The Slack channel itself shows the delivered messages. |
 
 Note: the "Serving model" panel can list two versions for up to 5 minutes after the app container is recreated, because Prometheus keeps the old container's series visible for its 5-minute lookback.
+
+## Added in the deep audit
+| File | What it shows |
+|---|---|
+| `backtest.json` | Walk-forward backtest of the production model on the real data: Brier, accuracy, calibration, per-year results, performance-drift false-alarm rate. |
+| `pipeline_plan_overview.jpg`, `pipeline_plan_steps_6_to_10.jpg` | The step-by-step pipeline plan page (`docs/plan/index.html`) with what each step does, which abnormal cases were probed, and the proof. |
+| AppDown alert | Verified live: stopping the app made `AppDown` pending after about 24 seconds and firing after about 56 seconds, and Alertmanager sent it to Slack. |

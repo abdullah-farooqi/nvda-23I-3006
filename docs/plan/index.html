@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>NVDA pipeline: step-by-step plan and verification status</title>
+<style>
+:root{--ok:#1a7f4b;--warn:#b26a00;--bad:#b3261e;--ink:#1c1f24;--mute:#5d6570;--line:#dde1e6;--bg:#f6f7f9}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{padding:28px 40px;background:#fff;border-bottom:1px solid var(--line)}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--mute)}
+main{max-width:1100px;margin:0 auto;padding:24px 40px 60px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 28px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px}.card b{display:block;font-size:26px}.card span{color:var(--mute);font-size:13px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 28px}.flow a{padding:6px 10px;background:#fff;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-size:13px}
+.step{background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 14px;overflow:hidden}
+.step h2{margin:0;padding:12px 16px;font-size:16px;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+.n{width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:13px;flex:none}
+.tag{margin-left:auto;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid}.t-ok{color:var(--ok);border-color:var(--ok)}.t-warn{color:var(--warn);border-color:var(--warn)}
+.body{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0}.col{padding:12px 16px;border-right:1px solid var(--line)}.col:last-child{border:0}
+.col h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}.col ul{margin:0;padding-left:18px}.col li{margin:2px 0}
+code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}
+.find{background:#fff;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:10px;padding:14px 18px;margin:0 0 28px}
+.find h2{margin:0 0 8px;font-size:17px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mute);font-weight:600}
+.ok{color:var(--ok);font-weight:600}.warn{color:var(--warn);font-weight:600}.bad{color:var(--bad);font-weight:600}
+@media(max-width:900px){.body{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.col{border-right:0;border-bottom:1px solid var(--line)}}
+</style></head><body>
+<header><h1>NVDA market intelligence: pipeline plan and verification status</h1>
+<p>Each step says what happens, which abnormal cases were probed, and what proof exists. Status reflects what was actually run, not what is written.</p></header>
+<main>
+<div class="summary">
+<div class="card"><b>154</b><span>automated tests passing (fuzz, contract, regression, edge cases)</span></div>
+<div class="card"><b>17 / 17</b><span>live replay scenarios passed on the Docker stack</span></div>
+<div class="card"><b>4</b><span>Prometheus alerts verified firing, routed to Slack (6 notifications, 0 failed)</span></div>
+<div class="card"><b>+2.0%</b><span>Brier skill vs the causal baseline in the walk-forward backtest</span></div>
+</div>
+
+<div class="find"><h2>Why predictions look wrong (backtest, 758 out-of-sample days)</h2>
+<table><tr><th>Check</th><th>Result</th><th>Meaning</th></tr>
+<tr><td>Model Brier / causal 60-label baseline / always 0.5 / long-run UP rate</td><td>0.2472 / 0.2523 / 0.2500 / 0.2476</td><td>The model is barely better than predicting the long-run UP rate. Daily direction is close to noise.</td></tr>
+<tr><td>Accuracy vs share of up-days</td><td>55.3% vs 56.1%</td><td>Direction accuracy equals the base rate. This is expected, not a defect.</td></tr>
+<tr><td>Share of days predicted UP / balanced accuracy</td><td>98% / 0.494</td><td>Probabilities stay in 0.48 to 0.60, so almost every call is UP. No directional skill.</td></tr>
+<tr><td>More flexible models</td><td>Brier 0.2562 at C=1</td><td>Worse than the baseline. Strong shrinkage is deliberate: it minimises the scored Brier.</td></tr>
+<tr><td>Performance-drift false alarms on normal data</td><td><span class="bad">8.3%</span> then <span class="ok">0%</span></td><td>Bug found and fixed: it compared against a baseline that knew the window's answers. It now uses a causal baseline.</td></tr></table></div>
+
+<div class="flow">
+<a href="#s1">1 Data in</a><a href="#s2">2 Listen</a><a href="#s3">3 Fetch</a><a href="#s4">4 Filter</a><a href="#s5">5 History</a><a href="#s6">6 Labels</a><a href="#s7">7 Drift</a><a href="#s8">8 Retrain and gate</a><a href="#s9">9 Predict and submit</a><a href="#s10">10 Evidence</a><a href="#s11">11 Monitoring</a><a href="#s12">12 Lifecycle and CI</a></div>
+
+<section class="step" id="s1"><h2><span class="n">1</span>Data in: CSV, validation, DVC<span class="tag t-ok">verified</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>NVDA rows read from <code>data/nvda.csv</code></li><li>Every row validated, bad rows dropped</li><li>Two DVC snapshots <code>data-v1</code> and <code>data-v2</code></li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Null, NaN, inf, bool, huge numbers, bad dates, duplicates, future dates</li><li>Non-dict rows and non-list bodies</li><li>Fuzzing: 400 random hostile inputs, never raises</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>43 filter tests; real CSV has 0 rejected rows and 0 warnings</li><li>Bugs found and fixed: crash on non-dict rows, 1e30 volume accepted, lenient dates accepted</li></ul></div></div></section>
+
+<section class="step" id="s2"><h2><span class="n">2</span>Listen: poll the session endpoint<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Starts with the container, no manual step</li><li>Polls at the server's <code>poll_seconds</code></li><li>Acts only in phase OPEN for a new event</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Repeated polls of one event</li><li>Session body not a dict, missing fields</li><li>Server session ID differs from the config</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: first event accepted with no action; repeats ignored</li><li>After FINISHED: 0 further bar requests</li></ul></div></div></section>
+
+<section class="step" id="s3"><h2><span class="n">3</span>Fetch and verify event identity<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>GET bars, compare session, event and as_of with the session response</li><li>Raw snapshot archived before any cleaning</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Event changes between the two requests</li><li>Bars body is a list or null</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Mismatched response is discarded and re-polled</li><li>Snapshot hash recomputed from the archived file equals the submitted hash</li></ul></div></div></section>
+
+<section class="step" id="s4"><h2><span class="n">4</span>Filter the snapshot<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Drop invalid rows, never repair</li><li>Newest clean bar must equal as_of</li><li>Unhashable snapshot abstains INVALID_DATA</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Malformed or duplicated latest bar</li><li>Snapshot that stops one day early (old bug: stale prediction)</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: corrupted bar gave an ABSTAINED INVALID_DATA record and a validation-failure count</li><li>Jumps over 42% and gaps over 10 days are kept but reported as warnings</li></ul></div></div></section>
+
+<section class="step" id="s5"><h2><span class="n">5</span>Merge into history<span class="tag t-ok">verified</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Snapshot repairs overwrite our copy</li><li>A date reported malformed keeps our earlier valid copy</li><li>Nothing after as_of enters history</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Replay starting before the dev CSV ends (a model would have seen the future)</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Leak guard retrains the model when its cutoff exceeds as_of</li><li>Regression test for each rule</li></ul></div></div></section>
+
+<section class="step" id="s6"><h2><span class="n">6</span>Mature labels<span class="tag t-ok">verified</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>A prediction gets its label only when the next bar is visible</li><li>Ties count as DOWN</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Tie day, abstained events, missing next bar</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Tests for ties and abstentions; a late bug here (3-field rows) was caught by the exception safety net, then fixed</li></ul></div></div></section>
+
+<section class="step" id="s7"><h2><span class="n">7</span>Drift check<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Data: KS test on return, volatility, volume (last 30 vs prior 250)</li><li>Performance: Brier vs causal baseline over 40 matured predictions</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>False alarms on 1,109 real-history checks: 0</li><li>Performance false alarms: 8.3% then 0%</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: a 30x volume shock raised DETECTED (statistic 0.97 against 0.75)</li><li>A drift-check crash cannot cost a prediction</li></ul></div></div></section>
+
+<section class="step" id="s8"><h2><span class="n">8</span>Retrain, quality gate, promote or reject<span class="tag t-ok">verified live (reject), unit-tested (promote)</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>New alert triggers one retrain in a background thread</li><li>Gate: beat the baseline and the serving model by 0.0005</li><li>Fail: keep serving the old model</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Too little data: blocked, resumes later</li><li>Gate scored on its own training data (old bug)</li><li>Alert persists after a rejection: retry every 20 events</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: candidate 0.2455 vs serving 0.2449, REJECT, old model kept serving</li><li>MLflow runs on both DVC snapshots</li></ul></div></div></section>
+
+<section class="step" id="s9"><h2><span class="n">9</span>Predict, persist, submit<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Probability of UP, direction, hashes</li><li>Exact payload saved before sending</li><li>Retry same payload on 429, 503, transport errors</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>401, 403, 409, 422 re-sent every poll (old bug)</li><li>200 without a receipt</li><li>Crash between save and send</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: two 503s then accepted with one record</li><li>Restart: no new decision, same model hash</li><li>Any pipeline exception still ends in an abstention</li></ul></div></div></section>
+
+<section class="step" id="s10"><h2><span class="n">10</span>Evidence: local logs and central outbox<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>JSONL traces for every tool call</li><li>Central upload queue, at most 3 per tick</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Evidence server down for 40 posts</li><li>NaN in details breaking JSON</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>Live: predictions stayed on time during the outage; backlog drained after</li><li>Evidence IDs unique, bodies under 64 KiB</li></ul></div></div></section>
+
+<section class="step" id="s11"><h2><span class="n">11</span>Monitoring and alerts<span class="tag t-ok">verified live</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>Prometheus scrapes the app</li><li>Grafana dashboard with 9 panels</li><li>Alertmanager sends to Slack</li></ul></div>
+<div class="col"><h3>Abnormal cases probed</h3><ul><li>Data quality, drift, submission failure and app down alerts</li><li>Dashboard legends and stale series</li></ul></div>
+<div class="col"><h3>Proof</h3><ul><li>All 4 alerts reached firing; AppDown after about 56 seconds</li><li>Screenshots in <code>evidence/verification/</code></li></ul></div></div></section>
+
+<section class="step" id="s12"><h2><span class="n">12</span>Lifecycle, CI and delivery<span class="tag t-warn">partly verified</span></h2><div class="body">
+<div class="col"><h3>What happens</h3><ul><li>MLflow lineage, model manifest</li><li>GitHub Actions: test, build, publish to GHCR</li></ul></div>
+<div class="col"><h3>Still open</h3><ul><li>Image rebuild with the smaller requirements is running</li><li><code>make test</code> and <code>make train</code> in the real image</li><li>CI not yet run: no GitHub remote</li></ul></div>
+<div class="col"><h3>Not testable here</h3><ul><li>The real instructor API: the mock was written from the spec</li><li>Kubernetes bonus untested</li></ul></div></div></section>
+</main></body></html>
