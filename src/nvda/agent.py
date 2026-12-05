@@ -303,6 +303,8 @@ class Agent:
             self.session_id = sess["session_id"]
         ph = sess["phase"]
         self.s["state"] = ph
+        if sess.get("poll_seconds"):                     # server interval wins over the POLL_SECONDS fallback
+            self.poll = float(sess["poll_seconds"])
         eid = sess.get("event_id")
         if ph == "OPEN" and eid:
             if eid in self.s["accepted"]:

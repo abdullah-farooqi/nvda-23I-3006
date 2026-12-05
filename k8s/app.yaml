@@ -1,0 +1,46 @@
+# Minikube: eval $(minikube docker-env); docker build -t nvda-app:local . ; kubectl apply -f k8s/
+# Data: kubectl create configmap nvda-data --from-file=nvda.csv=data/nvda.csv
+apiVersion: v1
+kind: Secret
+metadata: { name: nvda-env }
+stringData: { ROLL_NO: "REPLACE", DATA_MODE: offline, MARKET_API_URL: "", MARKET_API_TOKEN: "", SESSION_ID: "" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: nvda-app }
+spec:
+  replicas: 1          # replay agent must stay single-instance (one decision per event); scale only the API in offline mode
+  selector: { matchLabels: { app: nvda } }
+  template:
+    metadata: { labels: { app: nvda } }
+    spec:
+      containers:
+        - name: app
+          image: nvda-app:local
+          imagePullPolicy: Never
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ secretRef: { name: nvda-env } }]
+          env:
+            - { name: DATASET_PATH, value: /data/nvda.csv }
+            - { name: EVIDENCE_PATH, value: /evidence }
+          volumeMounts: [{ name: data, mountPath: /data }, { name: evidence, mountPath: /evidence }]
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 15 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+      volumes:
+        - { name: data, configMap: { name: nvda-data } }
+        - { name: evidence, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: nvda-app }
+spec: { selector: { app: nvda }, ports: [{ port: 8000, targetPort: 8000 }] }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: nvda-app }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: nvda-app }
+  minReplicas: 1
+  maxReplicas: 3
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]
