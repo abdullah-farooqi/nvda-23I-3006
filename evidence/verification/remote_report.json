@@ -1,0 +1,54 @@
+[
+ {
+  "scenario": "R1 app recovers by itself when instructor appears; first event answered",
+  "pass": true
+ },
+ {
+  "scenario": "R2 five date releases -> five more accepted predictions",
+  "pass": true
+ },
+ {
+  "scenario": "R3 malformed latest bar -> ABSTAINED INVALID_DATA, VALIDATE FAIL logged",
+  "pass": true
+ },
+ {
+  "scenario": "R4 503 x2 then accepted: exactly one record for the event",
+  "pass": true
+ },
+ {
+  "scenario": "R5 volume shift: restated history reported",
+  "pass": true
+ },
+ {
+  "scenario": "R6 volume shift: drift DETECTED",
+  "pass": true
+ },
+ {
+  "scenario": "R7 retrain requested, trained, gated, decision recorded",
+  "pass": true
+ },
+ {
+  "scenario": "R8 predictions continue during/after retrain",
+  "pass": true
+ },
+ {
+  "scenario": "R9 container restart mid-session: next event answered, no duplicate/conflict",
+  "pass": true
+ },
+ {
+  "scenario": "R10 quality alerts raised in Prometheus",
+  "pass": true
+ },
+ {
+  "scenario": "R11 Alertmanager -> Slack delivered, 0 failed",
+  "pass": true
+ },
+ {
+  "scenario": "R12 FINISHED handled, listener idle",
+  "pass": true
+ },
+ {
+  "scenario": "R13 every received prediction has exactly one receipt and unique evidence ids",
+  "pass": true
+ }
+]

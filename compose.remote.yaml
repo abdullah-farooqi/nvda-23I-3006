@@ -1,0 +1,8 @@
+# Simulates a REAL remote instructor: mock runs on the host (not in compose); the app reaches it by LAN IP. Needs MOCK_HOST_IP.
+services:
+  app:
+    environment: { DATA_MODE: replay, MARKET_API_URL: "http://${MOCK_HOST_IP}:9000", MARKET_API_TOKEN: devtoken, SESSION_ID: dev-01, POLL_SECONDS: "1" }
+    volumes: ["./.test/dev:/data:ro", "evidence:/evidence"]
+volumes:
+  evidence:
+    name: nvda_remote_evidence

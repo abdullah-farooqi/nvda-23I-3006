@@ -29,3 +29,6 @@ Note: the "Serving model" panel can list two versions for up to 5 minutes after 
 - `make test` inside the built image, using the mounted development CSV: 154 passed, 0 skipped.
 - `make train` inside the built image: trained on the full dataset, ran the quality gate, kept the serving model (candidate did not beat it by the margin).
 - Default stack (`docker compose up -d`, no source mounts) on the rebuilt image: app healthy, Prometheus target up, Grafana healthy.
+
+## Remote-style live check (`remote_report.json`)
+Mock instructor on the host, app container reaching it by LAN IP, no triggers on the app (`scripts/verify_remote.py`, `compose.remote.yaml`): 13/13 passed. Covers instructor down at boot then auto-recovery, five date releases, malformed bar, 503 retries, volume shift (restated history + drift + retrain + gate), container restart mid-session, `DataQualityFailure`/`DataQualityChanged`/`DriftDetected`/`SubmissionFailures` alerts, Alertmanager to Slack (0 failed) and FINISHED.

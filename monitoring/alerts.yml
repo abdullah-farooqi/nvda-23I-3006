@@ -5,6 +5,10 @@ groups:
         expr: increase(nvda_data_validation_failures_total[10m]) > 0
         labels: { severity: warning }
         annotations: { summary: "Invalid market data received ({{ $value | printf \"%.0f\" }} bad rows in 10m)", description: "Bad rows were dropped, a bad newest bar makes the event ABSTAINED. Check: docker compose logs app; evidence/snapshots." }
+      - alert: DataQualityChanged
+        expr: sum(increase(nvda_data_quality_changes_total[10m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Incoming data changed ({{ $value | printf \"%.0f\" }} restated rows or new jumps/gaps in 10m)", description: "Server revised history we already had, or sent a suspicious bar. Restated history triggers a retrain on the corrected data. Check VALIDATE events in evidence/agent_events.jsonl." }
       - alert: DriftDetected
         expr: nvda_drift_detected == 1
         labels: { severity: warning }

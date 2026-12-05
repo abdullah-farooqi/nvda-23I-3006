@@ -1,9 +1,11 @@
 """Operational agent. Policy per OPEN event: fetch -> validate -> drift -> (retrain request) -> predict -> persist -> submit.
 Every step is a tool call recorded to agent_events.jsonl (and queued to the central evidence endpoint in replay)."""
 import json, math, os, re, threading, time
+from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import data, drift, metrics as M, model as ML
@@ -221,6 +223,17 @@ class Agent:
         else:
             threading.Thread(target=self.retrain, args=(trigger_id,), daemon=True).start()
 
+    def _restated(self, clean):
+        """Dates the snapshot reports with different OHLCV values than our stored valid copy (a server-side revision)."""
+        cols = ["open", "high", "low", "close", "volume"]
+        m = self.hist.merge(clean, on="date", suffixes=("", "_n"))
+        if m.empty:
+            return []
+        diff = pd.Series(False, index=m.index)
+        for c in cols:
+            diff |= ~np.isclose(m[c], m[c + "_n"], rtol=1e-9, atol=0)
+        return m.loc[diff, "date"].tolist()
+
     # ---------- labels ----------
     def _mature(self):
         c = self.hist.set_index("date")["close"]
@@ -265,15 +278,22 @@ class Agent:
             dsha = None
         self.cur_sha = dsha
         clean, issues = data.validate_bars(raw, as_of=asof)
-        warns = data.data_warnings(clean)
+        prev_last = self.hist["date"].iloc[-1] if len(self.hist) else ""
+        warns = [w for w in data.data_warnings(clean) if w[0] > prev_last]       # only NEW jumps/gaps, not the same old one every event
+        restated = self._restated(clean)
         stale = dsha is None or clean.empty or clean["date"].iloc[-1] != asof
         if stale and not issues:
             issues = [(None, "missing_as_of_bar")]      # valid-looking snapshot without the event's bar is still a data failure
         self.s["data_sha"] = dsha
         if issues:
             M.VALID_FAIL.inc(len(issues))
-        self.emit("VALIDATE", "FAIL" if issues else "OK", {"issues": issues[:20], "n_issues": len(issues),
-                                                           "warnings": warns[:20], "n_warnings": len(warns)}, eid)
+        if restated:
+            M.QUALITY.labels("restated").inc(len(restated))
+        if warns:
+            M.QUALITY.labels("warning").inc(len(warns))
+        vid = self.emit("VALIDATE", "FAIL" if issues else ("RESTATED" if restated else "OK"),
+                        {"issues": issues[:20], "n_issues": len(issues), "warnings": warns[:20], "n_warnings": len(warns),
+                         "restated_rows": len(restated), "restated_dates": restated[:20]}, eid)
         # spec: data_sha256 may be null only on INVALID_DATA, so an unhashable snapshot is an abstention too
         if stale:
             return self._abstain(sess, "INVALID_DATA", dsha, t0)
@@ -300,6 +320,8 @@ class Agent:
         streak = self.s["drift_streak"] = self.s.get("drift_streak", 0) + 1 if detected else 0
         if new_alert or self.s["retrain_pending"] or (detected and streak % RETRAIN_EVERY == 0):
             self._request_retrain(did)
+        elif restated:                            # history we trained on was corrected by the server: retrain on the corrected data
+            self._request_retrain(vid)
         # a model that saw data after as_of (replay earlier than the dev CSV) is invalid for this event: replace it first
         with self.lock:
             model, m = self.model, self.s["model"]
@@ -368,16 +390,27 @@ class Agent:
             if st in (401, 403, 409, 422):               # config / contract / closed: do not blindly retry
                 self._give_up(eid, f"SUBMIT_{st}", {"body": str(body)[:200]})
                 return True
-            try:
-                wait = float(hd.get("retry-after", 1)) if st == 429 else 1.0
-            except ValueError:                       # HTTP-date form: fall back
-                wait = 1.0
+            wait = self._retry_wait(hd.get("retry-after")) if st in (429, 503) else 1.0
             if deadline and datetime.now(timezone.utc).timestamp() + wait > deadline.timestamp():
                 self._give_up(eid, "SUBMIT_DEADLINE", {"attempts": n})
                 return True
             self.sleep(wait)
         self._give_up(eid, "SUBMIT_GAVE_UP", {"attempts": n})
         return True
+
+    @staticmethod
+    def _retry_wait(v):
+        """Retry-After as seconds or HTTP-date; missing/garbled -> 1s; capped so one header cannot stall the listener."""
+        if v is None:
+            return 1.0
+        try:
+            w = float(v)
+        except ValueError:
+            try:
+                w = parsedate_to_datetime(v).timestamp() - time.time()
+            except Exception:
+                return 1.0
+        return min(max(w, 0.0), 30.0)
 
     def _give_up(self, eid, outcome, details):
         """Terminal failure: stop re-sending this event on every poll tick (blind retries are forbidden)."""
