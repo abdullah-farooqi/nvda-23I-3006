@@ -149,8 +149,39 @@ def test_drift_zero_volume_does_not_crash():
     assert det in (True, False) and np.isfinite(info["statistic"])
 
 
-def test_performance_drift_boundaries():
-    good = [(0.5, 1), (0.5, 0)] * 10
-    assert drift.performance_drift(good)[0] is False
-    assert drift.performance_drift([(0.5, 1)] * 19)[0] is False and drift.performance_drift([])[0] is False
-    assert drift.performance_drift([[0.9, 0]] * 20)[0] is True      # JSON-roundtripped lists also work
+def test_performance_drift_uses_causal_baseline_and_boundaries():
+    prior = [1, 0] * 30                                              # baseline p = 0.5
+    ok = [(0.5, 1), (0.5, 0)] * 20
+    assert drift.performance_drift(ok, prior)[0] is False
+    assert drift.performance_drift(ok[:39], prior)[0] is False and drift.performance_drift([], prior)[0] is False
+    wrong = [[0.9, 0]] * 40                                           # confidently wrong; JSON-roundtripped lists work too
+    det, d = drift.performance_drift(wrong, prior)
+    assert det is True and d["statistic"] > d["threshold"]
+    assert drift.performance_drift(wrong, [1] * 5)[1]["result"] == "SKIPPED_NO_BASELINE"      # no baseline, no verdict
+
+
+def test_performance_drift_does_not_use_hindsight():
+    """A window that is 80% UP with a model near the long-run rate must NOT alarm (hindsight baseline would)."""
+    rng = np.random.default_rng(0)
+    y = (rng.random(40) < 0.8).astype(int)
+    m = [(0.56, int(v)) for v in y]
+    assert drift.performance_drift(m, [1] * 34 + [0] * 26)[0] is False
+
+
+def test_performance_drift_false_alarm_rate_on_real_walk_forward():
+    import pathlib, warnings
+    from nvda import data
+    p = pathlib.Path(__file__).parent.parent / "data" / "nvda.csv"
+    if not p.exists():
+        pytest.skip("dataset not present")
+    warnings.filterwarnings("ignore")
+    d, _ = data.load_csv(p)
+    f = features.make_features(d)
+    P, Y = [], []
+    for t0 in range(500, len(d) - 1, 40):
+        m, _ = model.train(d.iloc[: t0 + 1])
+        for t in range(t0, min(t0 + 40, len(d) - 1)):
+            P.append(float(m.predict_proba(f.iloc[[t]][features.FEATURES].values)[0, 1])); Y.append(int(f["label"].iloc[t]))
+    lab = [int(v) for v in Y]
+    alarms = sum(drift.performance_drift(list(zip(P[:i], Y[:i])), lab[max(0, i - 40 - 60): i - 40] or None)[0] for i in range(60, len(P)))
+    assert alarms == 0

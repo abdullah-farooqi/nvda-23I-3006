@@ -10,8 +10,10 @@ REF_MAX = 250
 # Per-feature KS thresholds, set above the 99th pct of KS on real NVDA history (return .28, vol .56, volume .71);
 # volatility/volume are autocorrelated so their KS is naturally higher than for returns.
 KS_THRESHOLD = {"return": 0.40, "volatility": 0.65, "log_volume": 0.75}
-BRIER_WINDOW = 20    # matured predictions
-BRIER_MARGIN = 0.03  # model Brier must exceed baseline Brier by this to flag
+BRIER_WINDOW = 40    # matured predictions
+BRIER_MARGIN = 0.03  # model Brier must exceed the CAUSAL baseline Brier by this to flag. On real NVDA walk-forward
+                     # predictions the normal gap over 40 predictions has p99 +0.013 and max +0.021 (0% false alarms)
+BASE_LABELS = 60     # baseline = UP fraction of the (up to) 60 labels BEFORE the window, same rule as the spec baseline
 
 
 def _series(df):
@@ -32,11 +34,20 @@ def data_drift(df):
                                                  "threshold": KS_THRESHOLD[worst], "window": WINDOW}
 
 
-def performance_drift(matured):
-    """matured = list of (p_up, label). Compare model Brier vs the constant-0.5-free baseline: UP fraction in window."""
+def performance_drift(matured, prior=None):
+    """matured = [(p_up, label), ...] oldest first. prior = labels that came BEFORE the window (known at the time).
+    Flags when the model is clearly worse than the causal baseline over the last BRIER_WINDOW matured predictions.
+    (An earlier version used the window's own UP fraction as baseline - a hindsight baseline - and false-alarmed on 8% of normal windows.)"""
     if len(matured) < BRIER_WINDOW:
         return False, {"result": "SKIPPED_INSUFFICIENT", "n": len(matured), "needed": BRIER_WINDOW}
-    p, y = (np.array(x, dtype=float) for x in zip(*matured[-BRIER_WINDOW:]))
-    brier, base = float(np.mean((p - y) ** 2)), float(np.mean((np.clip(y.mean(), .05, .95) - y) ** 2))
+    win = matured[-BRIER_WINDOW:]
+    if prior is None:                                     # fall back to the matured history before the window
+        prior = [y for _, y in matured[:-BRIER_WINDOW]]
+    prior = list(prior)[-BASE_LABELS:]
+    if len(prior) < 20:
+        return False, {"result": "SKIPPED_NO_BASELINE", "n_prior": len(prior)}
+    p, y = (np.array(x, dtype=float) for x in zip(*[(w[0], w[1]) for w in win]))
+    b = float(np.clip(np.mean(prior), 0.05, 0.95))
+    brier, base = float(np.mean((p - y) ** 2)), float(np.mean((b - y) ** 2))
     return brier > base + BRIER_MARGIN, {"statistic": brier, "baseline": base, "threshold": base + BRIER_MARGIN,
-                                          "window": BRIER_WINDOW}
+                                          "window": BRIER_WINDOW, "baseline_p": b, "n_prior": len(prior)}

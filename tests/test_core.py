@@ -81,6 +81,7 @@ def test_drift_detects_shift_not_noise():
 
 def test_performance_drift():
     from nvda import drift
-    bad = [(0.9, 0)] * 10 + [(0.1, 1)] * 10
+    fair = [[0.5, 1], [0.5, 0]] * 10
+    bad = fair + [[0.9, 0]] * 40
     assert drift.performance_drift(bad)[0] is True
-    assert drift.performance_drift(bad[:5])[0] is False
+    assert drift.performance_drift(bad[:30])[0] is False

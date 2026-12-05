@@ -149,7 +149,7 @@ def test_conflict_409_not_retried(env):
 def test_performance_drift_triggers_retrain(env):
     mk, mock, ev = env
     a = mk()
-    a.s["matured"] = [[0.9, 0]] * 10 + [[0.1, 1]] * 10               # confidently wrong on matured labels
+    a.s["matured"] = [[0.5, 1], [0.5, 0]] * 10 + [[0.9, 0]] * 40   # fair history, then confidently wrong for 40 matured labels
     a.step()
     acts = [(e["action"], e["outcome"]) for e in lines(ev / "agent_events.jsonl")]
     assert ("DRIFT_CHECK", "DETECTED") in acts and ("RETRAIN_REQUESTED", "STARTED") in acts

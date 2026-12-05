@@ -138,3 +138,24 @@ def test_health_reports_current_env_roll_no(monkeypatch):
     from nvda import api
     monkeypatch.setenv("ROLL_NO", "99X-0001")
     assert TestClient(api.app).get("/health").json()["roll_no"] == "99X-0001"
+
+
+def test_matured_entries_with_as_of_do_not_break_the_pipeline_and_brier_gauge(rig):
+    """matured rows are [p, label, as_of]; every consumer (gauge, drift, baseline lookup) must accept that shape."""
+    mk, mock, e = rig
+    a = mk()
+    for _ in range(3):
+        a.step(); mock.advance()
+    assert len(a.s["matured"]) == 2 and all(len(m) == 3 for m in a.s["matured"])
+    assert not any(x["outcome"] == "EVENT_EXCEPTION" for x in ev(e / "agent_events.jsonl"))
+    assert all(p[0]["status"] == "PREDICTED" for p in mock.preds.values())
+
+
+def test_labels_before_window_are_causal(rig):
+    mk, mock, e = rig
+    a = mk()
+    a.s["matured"] = [[0.5, 1, a.hist["date"].iloc[-60 + i]] for i in range(40)]
+    start = a.s["matured"][0][2]
+    prior = a._labels_before_window()
+    n_before = int((a.hist["date"] < start).sum())
+    assert prior is not None and len(prior) == n_before    # label of day t-1 is known at as_of=t, so it is allowed

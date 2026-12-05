@@ -227,11 +227,22 @@ class Agent:
             if target in c.index and asof in c.index:
                 nxt = dates[dates.index(asof) + 1] if dates.index(asof) + 1 < len(dates) else None
                 if nxt == target:
-                    self.s["matured"].append([p, int(c[target] > c[asof])])
+                    self.s["matured"].append([p, int(c[target] > c[asof]), asof])
                     del self.s["unmatured"][asof]
         if self.s["matured"]:
             w = self.s["matured"][-drift.BRIER_WINDOW:]
-            M.BRIER.set(sum((p - y) ** 2 for p, y in w) / len(w))
+            M.BRIER.set(sum((x[0] - x[1]) ** 2 for x in w) / len(w))
+
+    def _labels_before_window(self):
+        """Labels known BEFORE the performance-drift window starts (for the causal baseline); None if unknown."""
+        m = self.s["matured"]
+        if len(m) < drift.BRIER_WINDOW or len(m[-drift.BRIER_WINDOW]) < 3:
+            return None
+        start = m[-drift.BRIER_WINDOW][2]
+        c = self.hist["close"].reset_index(drop=True)
+        lab = (c.shift(-1) > c)[c.shift(-1).notna()]
+        dates = self.hist["date"].reset_index(drop=True)
+        return [int(v) for v in lab[dates[lab.index] < start]]
 
     # ---------- main per-event pipeline ----------
     def process_event(self, sess):
@@ -270,7 +281,7 @@ class Agent:
         self._mature()
         try:
             det_d, dd = drift.data_drift(self.hist)
-            det_p, dp = drift.performance_drift(self.s["matured"])
+            det_p, dp = drift.performance_drift(self.s["matured"], self._labels_before_window())
         except Exception as e:                    # a monitoring bug must not cost us the prediction
             det_d = det_p = False
             dd, dp = {"result": "ERROR", "error": repr(e)[:200]}, {}

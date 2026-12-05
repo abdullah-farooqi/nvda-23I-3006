@@ -66,3 +66,10 @@ Each has a regression test in `tests/test_regressions.py`.
 - Model and its metadata are read together under the lock, so a concurrent promotion cannot mix one model's probability with another model's hash.
 - `/health` reads `ROLL_NO` at call time; compose healthcheck has `start_period` for the first-boot training.
 - Known limit: `make train` while the app is running starts a second agent on the same evidence volume; stop the app first (`docker compose stop app`) or the running agent's in-memory state can overwrite the newly promoted model record.
+
+## Why predictions look "wrong" (v5 backtest audit; `scripts/backtest.py`, `evidence/verification/backtest.json`)
+Walk-forward on the real NVDA CSV (retrain every 20 rows from row 500, 758 out-of-sample days, past-only):
+- Production model Brier .2472 vs causal 60-label baseline .2523 (skill +2.0%), always-0.5 .2500, **simple expanding UP-rate .2476**. The model adds essentially nothing over the base rate; stronger fits are worse (C=1: Brier .2562, worse than baseline). Daily NVDA direction is near-unpredictable with price/volume features, so ~55% accuracy (= the 56% up-day rate) is expected, not a bug.
+- It predicts UP on 98% of days, balanced accuracy .494, probabilities .48-.60. Calibration buckets are not monotone (noise). We keep strong shrinkage deliberately: it minimises Brier, the scored metric.
+- Abnormal behaviour found and fixed: performance drift compared the model with the window's own UP fraction (a hindsight baseline) and false-alarmed on 8.3% of normal windows. It now uses the causal baseline (UP fraction of up to 60 labels before the window), a 40-prediction window and margin .03 (normal-data gap: p99 +.013, max +.021) -> 0% false alarms on real history. Because the model is ~base-rate, performance drift only fires if a retrained model becomes confidently wrong; regime shifts are caught by the data-drift test.
+- Expected replay score: Brier skill marks = 2 x clamp(1 - M/B): about 0.04 of 2 if replay resembles history. Marks for valid timely predictions (4) are independent of skill.

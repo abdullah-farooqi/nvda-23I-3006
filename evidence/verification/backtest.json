@@ -1,0 +1,102 @@
+{
+ "n": 758,
+ "period": [
+  "2015-02-04",
+  "2018-02-06"
+ ],
+ "actual_up_rate": 0.561,
+ "model": {
+  "brier": 0.2472,
+  "accuracy": 0.553,
+  "balanced_accuracy": 0.494,
+  "pred_up_rate": 0.982,
+  "p_min": 0.478,
+  "p_max": 0.598,
+  "p_std": 0.0217
+ },
+ "causal_60_baseline": {
+  "brier": 0.2523,
+  "accuracy": 0.53
+ },
+ "always_0.5": {
+  "brier": 0.25
+ },
+ "always_up": {
+  "accuracy": 0.561
+ },
+ "skill_score_vs_baseline": 0.02,
+ "calibration": [
+  {
+   "p_range": [
+    0.478,
+    0.502
+   ],
+   "n": 18,
+   "mean_pred": 0.495,
+   "actual_up": 0.722
+  },
+  {
+   "p_range": [
+    0.502,
+    0.526
+   ],
+   "n": 234,
+   "mean_pred": 0.516,
+   "actual_up": 0.5
+  },
+  {
+   "p_range": [
+    0.526,
+    0.55
+   ],
+   "n": 168,
+   "mean_pred": 0.538,
+   "actual_up": 0.661
+  },
+  {
+   "p_range": [
+    0.55,
+    0.574
+   ],
+   "n": 316,
+   "mean_pred": 0.559,
+   "actual_up": 0.538
+  },
+  {
+   "p_range": [
+    0.574,
+    0.598
+   ],
+   "n": 22,
+   "mean_pred": 0.581,
+   "actual_up": 0.636
+  }
+ ],
+ "by_year": {
+  "2015": {
+   "n": 230,
+   "brier": 0.2505,
+   "base_brier": 0.2592,
+   "up": 0.53
+  },
+  "2016": {
+   "n": 252,
+   "brier": 0.2452,
+   "base_brier": 0.2469,
+   "up": 0.587
+  },
+  "2017": {
+   "n": 251,
+   "brier": 0.2474,
+   "base_brier": 0.2529,
+   "up": 0.554
+  },
+  "2018": {
+   "n": 25,
+   "brier": 0.2357,
+   "base_brier": 0.2356,
+   "up": 0.64
+  }
+ },
+ "performance_drift_false_alarm_rate": 0.0
+}
