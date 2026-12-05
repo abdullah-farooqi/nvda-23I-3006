@@ -1,13 +1,17 @@
 import httpx
 
 
+def normalize_base(url):
+    """Instructors hand out "host:port"; a missing scheme would fail every poll silently."""
+    u = (url or "").strip()
+    return u if "://" in u else "http://" + u
+
+
 class Client:
     """Thin authenticated wrapper; every method returns (http_status|None, json|None, headers)."""
 
     def __init__(self, base, token, timeout=10, transport=None):
-        base = base.strip()
-        if "://" not in base:
-            base = "http://" + base               # instructors hand out "host:port"; a missing scheme would fail every poll silently
+        base = normalize_base(base)
         self.c = httpx.Client(base_url=base.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=timeout,
                               transport=transport)
 

@@ -341,8 +341,20 @@ For a new `OPEN` event:
 | `GET /prediction/latest` | the latest submitted prediction envelope, or `{"error":"no prediction yet"}` |
 | `GET /metrics` | Prometheus text format |
 | `GET /agent/status` | roll number, last event id, state, last action, model version, drift flag, last receipt id |
+| `GET /` | the status page with a box where the instructor pastes the server URL (section 10a) |
+| `GET /ui/state` | read-only JSON for that page (no secrets) |
+| `POST /connect` | `{"market_api_url": ..., "market_api_token"?: ..., "session_id"?: ...}`; off unless `UI_CONNECT=1` |
 
-State values: `STARTING, WAITING, OPEN, CLOSED, FINISHED, POLL_ERROR`. Last action is one of the evidence actions above.
+### 10a. The connect page
+Open the service address in a browser (`http://<host>:8000/`, or the tunnel URL). The page has a box labelled "Paste the server URL here". The instructor pastes the URL (for example `http://203.0.113.5:9000` or just `203.0.113.5:9000`) and presses Connect. From then on everything is automatic: the service polls that server, fetches and validates the data, checks drift, retrains behind the quality gate, and submits a prediction for every new date. The access token and session id come from `.env` (`MARKET_API_TOKEN`, `SESSION_ID`) unless filled in under "Advanced". The page also shows the connection state, serving model, drift flag, the latest prediction and the latest pipeline events, refreshed every 2.5 seconds. It uses no external scripts or fonts.
+Because the service may be reachable from the internet, `POST /connect` is guarded:
+- It works only when `UI_CONNECT=1` is set in `.env` (default `0`). Otherwise it returns 403 and the page says so.
+- Once a prediction has been accepted in this run it returns 409, so nobody can redirect a live session to another server. A wrong URL can still be corrected before the first prediction. Restarting the service clears the lock.
+- It accepts only `http://` or `https://` URLs with a host; loopback, link-local (including the cloud metadata address) and unspecified addresses, `localhost` and bad ports are rejected with 422. Credentials inside the URL are stripped.
+- The token is never returned, logged or written to the evidence files; `/ui/state` and `/agent/status` contain no secrets.
+Limits: a hostname that later resolves to a blocked address is not detected, and anyone who reaches the page before the instructor, with `UI_CONNECT=1`, could connect first. Leave `UI_CONNECT=0` until the replay and share the address only with the instructor.
+
+State values: `STARTING, WAITING, OPEN, CLOSED, FINISHED, POLL_ERROR`; after a connect the state shows `CONNECTING` until the first poll answers. Last action is one of the evidence actions above.
 
 Metrics: `nvda_predictions_total{status}`, `nvda_data_validation_failures_total`, `nvda_data_quality_changes_total{kind}` (restated rows, new jumps or gaps), `nvda_drift_detected`, `nvda_drift_statistic`, `nvda_model_retrains_total{outcome}` (promoted, rejected, failed), `nvda_prediction_latency_seconds`, `nvda_submission_failures_total`, `nvda_rolling_brier`, `nvda_model_info{version}`, `nvda_evidence_failures_total`.
 
@@ -372,7 +384,7 @@ Verified live: all five alert types reached firing, Alertmanager delivered to Sl
 
 **Compose (the required deployment).** `docker compose up --build -d` starts: `app` (port 8000), `prometheus`, `alertmanager`, `grafana`. All four have `restart: unless-stopped`, healthchecks and bounded logs (10 MB, 3 files). Prometheus, Alertmanager and Grafana are bound to `127.0.0.1` only, because the Alertmanager interface can silence alerts. Named volumes keep the evidence, Prometheus data and Grafana data across restarts. Configuration comes from `.env` at runtime; nothing (URLs, tokens, dates) is hard-coded.
 
-**Environment variables** (`.env.example`): `ROLL_NO`, `DATA_MODE` (`offline` or `replay`), `DATASET_PATH`, `MARKET_API_URL`, `MARKET_API_TOKEN`, `SESSION_ID`, `POLL_SECONDS`, `BARS_LIMIT`, `EVIDENCE_PATH`, `SLACK_WEBHOOK_URL`. Drift and gate thresholds are deliberately not configurable: the spec wants them fixed in the submitted code.
+**Environment variables** (`.env.example`): `ROLL_NO`, `DATA_MODE` (`offline` or `replay`), `DATASET_PATH`, `MARKET_API_URL`, `MARKET_API_TOKEN`, `SESSION_ID`, `POLL_SECONDS`, `BARS_LIMIT`, `EVIDENCE_PATH`, `UI_CONNECT`, `SLACK_WEBHOOK_URL`. Drift and gate thresholds are deliberately not configurable: the spec wants them fixed in the submitted code.
 
 **Option A: the instructor runs the repository.** Clone, add `.env`, `docker compose up --build -d`. Tested from a real fresh clone with the CSV absent.
 

@@ -488,7 +488,24 @@ class Agent:
                 self.step()
             except Exception as e:
                 self.emit("ERROR", "LOOP_EXCEPTION", {"error": repr(e)[:300]})
-            self.sleep(self.poll)
+            if stop is not None and self.sleep is time.sleep:
+                stop.wait(self.poll)                 # returns at once when a reconnect replaces this loop
+            else:
+                self.sleep(self.poll)
+
+    def connect_replay(self, client, session_id=""):
+        """Point a running agent at an instructor server (used by POST /connect). Never records the token."""
+        with self.lock:                              # waits for any step in flight, so a step never mixes two servers
+            self.client, self.mode = client, "replay"
+            if session_id:
+                self.session_id = session_id
+            self.s.pop("poll_err", None)
+            self.s.pop("settled", None)              # a new server/session starts unsettled
+            self.s["state"] = "CONNECTING"
+            self.save()
+            u = getattr(getattr(client, "c", None), "base_url", None)
+            host = f"{u.host}:{u.port}" if u is not None and u.port else (u.host if u is not None else "mock")
+            jl(self.ev / "connections.jsonl", {"timestamp_utc": now(), "host": host, "session_id": session_id or None})
 
     def status(self):
         s = self.s

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NVDA market intelligence</title>
+<style>
+:root{--ink:#1c1f24;--mute:#5d6570;--line:#dde1e6;--bg:#f6f7f9;--ok:#1a7f4b;--warn:#b26a00;--bad:#b3261e;--accent:#1a56db}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;flex:1}
+button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:980px;margin:0 auto;padding:20px 24px 48px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 8px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.wide{grid-column:1/-1}
+dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}dt{color:var(--mute)}dd{margin:0;word-break:break-all}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;border:1px solid var(--line);font-size:13px}
+.ok{color:var(--ok);border-color:var(--ok)}.warn{color:var(--warn);border-color:var(--warn)}.bad{color:var(--bad);border-color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600}
+#f{display:grid;gap:10px}.line{display:flex;gap:8px}.line input{flex:1}
+input{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;color:var(--ink);width:100%}
+label{display:grid;gap:3px;font-size:13px;color:var(--mute)}details summary{cursor:pointer;color:var(--mute);font-size:13px}
+details label{margin-top:8px}.msg{font-size:13px;min-height:18px}.msg.err{color:var(--bad)}.msg.good{color:var(--ok)}.note{font-size:13px;color:var(--mute)}
+</style></head><body>
+<header><h1>NVDA market intelligence <span class="note" id="roll"></span></h1><span class="pill" id="conn">loading</span></header>
+<main>
+ <div class="card wide"><h2>Instructor server</h2>
+  <form id="f" autocomplete="off">
+   <div class="line"><input id="url" required placeholder="Paste the server URL here, for example http://203.0.113.5:9000" aria-label="Server URL">
+    <button class="primary" type="submit" id="go">Connect</button></div>
+   <details><summary>Advanced (optional)</summary>
+    <label>Access token<input id="tok" type="password" placeholder="leave blank to use the token configured on this service"></label>
+    <label>Session ID<input id="sid" placeholder="leave blank to use the configured or server-provided session"></label></details>
+   <div class="msg" id="msg" role="status"></div>
+  </form>
+  <p class="note" id="hint">After you press Connect the service polls this server by itself: it fetches the data, validates it, checks drift, retrains behind the quality gate and submits a prediction for every new date.</p>
+ </div>
+ <div class="card"><h2>Connection</h2><dl>
+  <dt>Server</dt><dd id="host">-</dd><dt>Session</dt><dd id="sess">-</dd><dt>State</dt><dd id="state">-</dd><dt>Last action</dt><dd id="act">-</dd></dl></div>
+ <div class="card"><h2>Model</h2><dl>
+  <dt>Version</dt><dd id="mv">-</dd><dt>SHA-256</dt><dd id="msha">-</dd><dt>Trained through</dt><dd id="mtt">-</dd><dt>Drift</dt><dd id="drift">-</dd></dl></div>
+ <div class="card wide"><h2>Latest prediction</h2><dl>
+  <dt>Status</dt><dd id="pst">-</dd><dt>Direction</dt><dd id="pdir">-</dd><dt>P(up)</dt><dd id="pp">-</dd>
+  <dt>As of / target</dt><dd id="pdt">-</dd><dt>Receipt</dt><dd id="prc">-</dd></dl></div>
+ <div class="card wide"><h2>Pipeline trace (newest first)</h2>
+  <table><thead><tr><th>Time (UTC)</th><th>Action</th><th>Outcome</th><th>Event</th></tr></thead><tbody id="trace"></tbody></table></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), set=(id,v)=>{$(id).textContent=(v===null||v===undefined||v==="")?"-":String(v)};
+function pill(t,c){const e=$("conn");e.textContent=t;e.className="pill "+c}
+function msg(t,c){const e=$("msg");e.textContent=t;e.className="msg "+(c||"")}
+let busy=false;
+async function tick(){
+  try{
+    const s=await (await fetch("/ui/state",{cache:"no-store"})).json();
+    set("roll",s.roll_no?("("+s.roll_no+")"):"");set("host",s.market_host);set("sess",s.session_id);set("state",s.state);set("act",s.last_action);
+    set("mv",s.model&&s.model.version);set("msha",s.model&&s.model.sha256);set("mtt",s.model&&s.model.trained_through);
+    set("drift",s.drift_detected===null||s.drift_detected===undefined?"-":(s.drift_detected?"DETECTED":"clear"));
+    const p=s.latest||{};set("pst",p.status);set("pdir",p.direction);set("pp",p.probability_up===null||p.probability_up===undefined?"-":Number(p.probability_up).toFixed(4));
+    set("pdt",p.as_of?(p.as_of+" / "+p.target_date):"-");set("prc",s.last_receipt_id);
+    pill(s.connected?(s.state==="POLL_ERROR"?"server unreachable":"connected"):"not connected",s.connected?(s.state==="POLL_ERROR"?"bad":"ok"):"warn");
+    const can=s.connect_enabled&&!s.locked;
+    $("url").disabled=!can;$("go").disabled=!can||busy;
+    if(!s.connect_enabled)msg("Connecting from this page is off. Set UI_CONNECT=1 in .env and restart the service.","err");
+    else if(s.locked)msg("A prediction has already been accepted in this run, so the server is locked. Restart the service to change it.","");
+    const tb=$("trace");tb.textContent="";
+    for(const r of (s.trace||[])){const tr=document.createElement("tr");
+      for(const k of ["timestamp_utc","action","outcome","event_id"]){const td=document.createElement("td");td.textContent=r[k]??"-";tr.appendChild(td)}tb.appendChild(tr)}
+  }catch(e){pill("page cannot reach service","bad")}
+}
+$("f").onsubmit=async ev=>{ev.preventDefault();busy=true;$("go").disabled=true;msg("Connecting...","");
+  const body={market_api_url:$("url").value};if($("tok").value)body.market_api_token=$("tok").value;if($("sid").value)body.session_id=$("sid").value;
+  try{const r=await fetch("/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(r.ok){$("tok").value="";msg("Connected to "+j.market_api_url+". The service is now polling it automatically.","good")}
+    else{msg(typeof j.detail==="string"?j.detail:"Please check the URL","err")}
+  }catch(e){msg("Could not reach the service","err")}
+  busy=false;tick()};
+tick();setInterval(tick,2500);
+</script></body></html>

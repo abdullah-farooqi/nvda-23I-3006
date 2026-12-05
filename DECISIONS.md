@@ -102,3 +102,10 @@ Walk-forward on the real NVDA CSV (retrain every 20 rows from row 500, 758 out-o
 
 End to end (119 events per version): every event got an accepted prediction; drifting versions raised drift, requested retrains (2 to 4) and recorded gate outcomes; the control and v07b had no retrain; v09 gave 12 justified abstentions and 85 `VALIDATE FAIL` events and no drift, as the spec requires (malformed data is a quality issue, not drift).
 **Limits:** detection needs the 30-bar window to fill, so delay is 13 to 57 bars; a small slow shift (v07b) is deliberately ignored because the thresholds were set for zero false alarms on 5 years of real data (peak statistic on the clean control is 0.575 against thresholds of 0.40/0.65/0.75).
+
+## Connect page for the instructor (v8)
+**Why:** the instructor may only have a URL. A page with one box lets them paste it and start the pipeline with no command line, using the token already in `.env`.
+**Design:** `GET /` (static HTML, no external resources), `GET /ui/state` (read-only, safe fields), `POST /connect`. `Agent.connect_replay` swaps the client under the agent lock, clears stale poll/settle flags and starts a fresh poll loop; the old loop stops at once because the wait between polls is interruptible.
+**Why it is guarded:** the app can be public (tunnel or cloud IP), and `/connect` makes the agent send the bearer token to whatever URL it is given. Without guards anyone who found the address could collect the token or hijack the session. So: off unless `UI_CONNECT=1`; locked after the first accepted prediction of the run; loopback, link-local, unspecified, `localhost`, non-http schemes and bad ports rejected; URL credentials stripped; the token never appears in any response, log or evidence file (tested).
+**Verified:** 19 test cases (`tests/test_ui_connect.py`): page content, rejected URLs, no leaks, correcting a wrong URL, and a full run after connect (dates advance, one accepted prediction each, volume shift gives restated history, drift, retrain and gate decision, evidence delivered, then locked).
+**Not verified:** a browser session by a real person, and the page against the real instructor server.
