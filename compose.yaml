@@ -13,6 +13,7 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 15s
+      start_period: 90s      # first boot trains the initial model
   prometheus:
     image: prom/prometheus:v2.55.1
     ports: ["9090:9090"]

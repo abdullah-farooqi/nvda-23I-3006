@@ -1,7 +1,7 @@
 """Local stand-in for the instructor API (contract v1 + agent-events). Dev/test only.
 Run: DATASET=data/nvda.csv START=1200 uvicorn scripts.mock_server:app --port 9000
 Advance a release: POST /admin/next   Corrupt latest bar: POST /admin/corrupt   Finish: POST /admin/finish"""
-import os, time
+import os
 from datetime import datetime, timedelta, timezone
 import pandas as pd
 from fastapi import FastAPI, Header, HTTPException, Request

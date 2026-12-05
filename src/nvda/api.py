@@ -8,7 +8,6 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from .agent import Agent
 from .client import Client
 
-ROLL = os.getenv("ROLL_NO", "")
 STATE = {"agent": None}
 
 
@@ -22,7 +21,7 @@ def build_agent():
         if miss:
             raise SystemExit(f"replay mode requires: {', '.join(miss)}")
         client = Client(os.environ["MARKET_API_URL"], os.environ["MARKET_API_TOKEN"])
-    return Agent(ROLL, mode, os.getenv("DATASET_PATH", "/data/nvda.csv"), os.getenv("EVIDENCE_PATH", "/evidence"), client,
+    return Agent(os.getenv("ROLL_NO", ""), mode, os.getenv("DATASET_PATH", "/data/nvda.csv"), os.getenv("EVIDENCE_PATH", "/evidence"), client,
                  os.getenv("SESSION_ID", ""), int(os.getenv("BARS_LIMIT", "750")), float(os.getenv("POLL_SECONDS", "5")))
 
 
@@ -41,7 +40,7 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "roll_no": ROLL}
+    return {"status": "ok", "roll_no": os.getenv("ROLL_NO", "")}
 
 
 @app.get("/ready")
@@ -67,5 +66,5 @@ def metrics():
 @app.get("/agent/status")
 def status():
     a = STATE["agent"]
-    return a.status() if a else {"roll_no": ROLL, "last_event_id": None, "state": None, "last_action": None,
+    return a.status() if a else {"roll_no": os.getenv("ROLL_NO", ""), "last_event_id": None, "state": None, "last_action": None,
                                   "model_version": None, "drift_detected": None, "last_receipt_id": None}

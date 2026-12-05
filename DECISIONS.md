@@ -53,3 +53,16 @@ Fuzzing the validator found real bugs: a non-dict row or list-valued date raised
 - Dataset rows dropped at boot are reported (VALIDATE / DATASET_ROWS_DROPPED + metric).
 - Model preprocessing: percentile (1-99) winsorizing fitted on training data only, then standardization; recency weights (half-life 250). Real NVDA CSV: 0 rejected rows, 0 warnings.
 - Test suite: 131 tests incl. fuzzing, contract checks (hashes recomputed from archived artifacts), and manual mutation checks (re-introducing 6 bugs made tests fail; one gap - resend of a stored pending payload - was found and the test strengthened).
+
+## Deep audit round (v4): workflow bugs found by probing and fixed
+Each has a regression test in `tests/test_regressions.py`.
+- A terminal submit error (401/403/409/422), a passed deadline or 60 failed attempts is remembered in `state.failed`; the event is never re-sent on later poll ticks or after a restart (before: re-sent every tick - blind retry).
+- A 200/201 without `receipt_id` is not "accepted" (spec: never mark accepted without a receipt).
+- Non-dict session/bars bodies, an OPEN session missing `as_of`/`next_session`, and unparseable deadlines no longer crash the loop; an incomplete OPEN submits nothing and logs `OPEN_SESSION_INCOMPLETE` (a null `target_date` would be a 422 anyway).
+- Evidence/trace details are sanitised (NaN/inf -> null, numpy/pandas -> plain) so a NaN can never raise inside the pipeline or make the central POST body invalid JSON.
+- A drift-check failure cannot cost a prediction; any other unexpected pipeline exception ends in a justified abstention (INSUFFICIENT_DATA, or INVALID_DATA if the snapshot could not be hashed) instead of a silent miss.
+- Server session id is authoritative for predictions and evidence.
+- If replay as_of is earlier than the dev data end, rows dated after as_of are removed from history and a model with `trained_through > as_of` is replaced (`leak_guard`) before predicting (spec: cutoff must not exceed as_of).
+- Model and its metadata are read together under the lock, so a concurrent promotion cannot mix one model's probability with another model's hash.
+- `/health` reads `ROLL_NO` at call time; compose healthcheck has `start_period` for the first-boot training.
+- Known limit: `make train` while the app is running starts a second agent on the same evidence volume; stop the app first (`docker compose stop app`) or the running agent's in-memory state can overwrite the newly promoted model record.

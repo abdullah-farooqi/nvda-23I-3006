@@ -1,6 +1,6 @@
 """Operational agent. Policy per OPEN event: fetch -> validate -> drift -> (retrain request) -> predict -> persist -> submit.
 Every step is a tool call recorded to agent_events.jsonl (and queued to the central evidence endpoint in replay)."""
-import json, os, re, threading, time
+import json, math, os, re, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,11 +10,28 @@ from . import data, drift, metrics as M, model as ML
 
 
 FLUSH_PER_TICK = 3
+MAX_ATTEMPTS = 60    # submit attempts per event (about a minute of 1s retries)
 RETRAIN_EVERY = 20   # events: retry retraining while a drift alert stays active (e.g. after a rejection)
 
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def jsonable(o):
+    """JSON-safe copy: non-finite floats -> None, numpy scalars -> python, unknown types -> str. Evidence must never raise."""
+    if isinstance(o, dict):
+        return {str(k): jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [jsonable(v) for v in o]
+    if hasattr(o, "item") and not isinstance(o, (str, bytes)):
+        try:
+            o = o.item()
+        except Exception:
+            return str(o)
+    if isinstance(o, float) and not math.isfinite(o):
+        return None
+    return o if o is None or isinstance(o, (str, int, float, bool)) else str(o)
 
 
 def jl(path, obj):
@@ -35,7 +52,8 @@ class Agent:
         self.s = json.loads(self.sf.read_text()) if self.sf.exists() else {
             "accepted": {}, "unmatured": {}, "matured": [], "model": None, "drift_active": False, "retrain_pending": None,
             "outbox": [], "seq": 0, "last_event_id": None, "state": "STARTING", "last_action": None,
-            "last_receipt_id": None, "drift_detected": False, "latest": None, "session_id": session_id, "data_sha": None}
+            "last_receipt_id": None, "drift_detected": False, "latest": None, "session_id": session_id, "data_sha": None, "failed": {}}
+        self.s.setdefault("failed", {})
         self.session_id = session_id or self.s.get("session_id", "")
         self.hist, boot_issues = data.load_csv(dataset)
         hp = self.ev / "history.csv"
@@ -44,8 +62,8 @@ class Agent:
         self.dataset = dataset
         self.model = None
         self.cur_event = None
+        self.cur_sha = None
         self.training = False
-        self.latest_payload = None
         self._boot_model()
         if boot_issues:
             M.VALID_FAIL.inc(len(boot_issues))
@@ -69,7 +87,7 @@ class Agent:
             eid = f"{event_id or 'session'}-{action.lower()}-{self.s['seq']}"[:128]
             env = {"schema_version": "1.0", "roll_no": self.roll, "session_id": self.session_id, "event_id": event_id,
                    "evidence_id": eid, "timestamp_utc": now(), "action": action, "outcome": outcome,
-                   "model_version": mv, "details": details}
+                   "model_version": mv, "details": jsonable(details)}
             jl(self.ev / "agent_events.jsonl", env)
             self.s["last_action"] = action
             if self.mode == "replay":
@@ -219,9 +237,9 @@ class Agent:
     def process_event(self, sess):
         t0 = time.time()
         eid, asof = sess["event_id"], sess["as_of"]
-        self.cur_event = eid
+        self.cur_event, self.cur_sha = eid, None
         st, body, _ = self.client.bars(self.bars_limit)
-        if st != 200 or not body:
+        if st != 200 or not isinstance(body, dict):
             return False
         if (body.get("session_id"), body.get("event_id"), body.get("as_of")) != (sess["session_id"], eid, asof):
             return False                         # event changed mid-flight: discard, re-poll
@@ -232,6 +250,7 @@ class Agent:
             dsha = data.canonical_sha256(raw)
         except Exception:
             dsha = None
+        self.cur_sha = dsha
         clean, issues = data.validate_bars(raw, as_of=asof)
         warns = data.data_warnings(clean)
         self.s["data_sha"] = dsha
@@ -245,11 +264,17 @@ class Agent:
         # snapshot is authoritative where it has a valid bar (repairs overwrite); a date it now reports as
         # malformed keeps our earlier valid copy rather than leaving a hole
         merged = pd.concat([self.hist, clean]).drop_duplicates("date", keep="last")
+        merged = merged[merged["date"] <= asof]          # nothing dated after the event may reach history or training
         self.hist = merged.sort_values("date").reset_index(drop=True)
         self.hist.to_csv(self.ev / "history.csv", index=False)
         self._mature()
-        det_d, dd = drift.data_drift(self.hist)
-        det_p, dp = drift.performance_drift(self.s["matured"])
+        try:
+            det_d, dd = drift.data_drift(self.hist)
+            det_p, dp = drift.performance_drift(self.s["matured"])
+        except Exception as e:                    # a monitoring bug must not cost us the prediction
+            det_d = det_p = False
+            dd, dp = {"result": "ERROR", "error": repr(e)[:200]}, {}
+            self.emit("ERROR", "DRIFT_CHECK_FAILED", {"error": repr(e)[:200]}, eid)
         detected = det_d or det_p
         M.DRIFT.set(int(detected))
         M.DRIFT_STAT.set(dd.get("statistic", 0))
@@ -259,21 +284,32 @@ class Agent:
         streak = self.s["drift_streak"] = self.s.get("drift_streak", 0) + 1 if detected else 0
         if new_alert or self.s["retrain_pending"] or (detected and streak % RETRAIN_EVERY == 0):
             self._request_retrain(did)
-        # predict
-        if self.model is None:
+        # a model that saw data after as_of (replay earlier than the dev CSV) is invalid for this event: replace it first
+        with self.lock:
+            model, m = self.model, self.s["model"]
+        if m and m["trained_through"] > asof:
+            self.emit("ERROR", "MODEL_TRAINED_PAST_ASOF", {"trained_through": m["trained_through"], "as_of": asof}, eid)
+            self.retrain("leak_guard", initial=True)
+            with self.lock:
+                model, m = self.model, self.s["model"]
+            if not m or m["trained_through"] > asof:
+                return self._abstain(sess, "MODEL_UNAVAILABLE", dsha, t0)
+        # predict (model and its metadata snapshotted together so a concurrent promotion cannot mix them)
+        if model is None:
             return self._abstain(sess, "MODEL_UNAVAILABLE", dsha, t0)
         try:
-            p = ML.predict_proba_up(self.model, self.hist)
-        except Exception as e:
+            p = ML.predict_proba_up(model, self.hist)
+            if not math.isfinite(p):
+                raise ValueError("non-finite probability")
+        except Exception:
             return self._abstain(sess, "INSUFFICIENT_DATA", dsha, t0)
-        m = self.s["model"]
         self.emit("PREDICT", "OK", {"probability_up": p}, eid)
-        payload = self._envelope(sess, "PREDICTED", "UP" if p > 0.5 else "DOWN", p, "OK", dsha)
+        payload = self._envelope(sess, "PREDICTED", "UP" if p > 0.5 else "DOWN", p, "OK", dsha, m)
         self.s["unmatured"][asof] = [p, sess["next_session"]]
         return self._submit(sess, payload, t0)
 
-    def _envelope(self, sess, status, direction, p, reason, dsha):
-        m = self.s["model"] or {}
+    def _envelope(self, sess, status, direction, p, reason, dsha, m=None):
+        m = m or self.s["model"] or {}
         return {"schema_version": "1.0", "roll_no": self.roll, "session_id": sess["session_id"], "event_id": sess["event_id"],
                 "symbol": "NVDA", "as_of": sess["as_of"], "target_date": sess["next_session"], "status": status,
                 "direction": direction, "probability_up": p, "model_version": m.get("version"), "model_sha256": m.get("sha256"),
@@ -290,13 +326,15 @@ class Agent:
             self.s.setdefault("pending", {})[eid] = payload     # persist exact envelope BEFORE sending
             self.s["latest"] = payload
             self.save()
-        self.latest_payload = payload
-        deadline = datetime.fromisoformat(sess["deadline_utc"].replace("Z", "+00:00")) if sess.get("deadline_utc") else None
+        try:
+            deadline = datetime.fromisoformat(sess["deadline_utc"].replace("Z", "+00:00")) if sess.get("deadline_utc") else None
+        except (ValueError, AttributeError):
+            deadline = None
         n = 0
-        while True:
+        while n < MAX_ATTEMPTS:                           # bounded even if the server never advertises a deadline
             n += 1
             st, body, hd = self.client.post_prediction(payload)
-            ok = st in (200, 201)
+            ok = st in (200, 201) and isinstance(body, dict) and bool(body.get("receipt_id"))   # no receipt, not accepted
             jl(self.ev / "predictions.jsonl", {"timestamp_utc": now(), "roll_no": self.roll, "session_id": sess["session_id"],
                "event_id": eid, "attempt_no": n, "payload": payload, "http_status": st, "receipt": body if ok else None,
                "error": None if ok else str(body)})
@@ -312,16 +350,26 @@ class Agent:
                 return True
             M.SUBMIT_FAIL.inc()
             if st in (401, 403, 409, 422):               # config / contract / closed: do not blindly retry
-                self.emit("ERROR", f"SUBMIT_{st}", {"body": str(body)[:200]}, eid)
+                self._give_up(eid, f"SUBMIT_{st}", {"body": str(body)[:200]})
                 return True
             try:
                 wait = float(hd.get("retry-after", 1)) if st == 429 else 1.0
             except ValueError:                       # HTTP-date form: fall back
                 wait = 1.0
             if deadline and datetime.now(timezone.utc).timestamp() + wait > deadline.timestamp():
-                self.emit("ERROR", "SUBMIT_DEADLINE", {"attempts": n}, eid)
+                self._give_up(eid, "SUBMIT_DEADLINE", {"attempts": n})
                 return True
             self.sleep(wait)
+        self._give_up(eid, "SUBMIT_GAVE_UP", {"attempts": n})
+        return True
+
+    def _give_up(self, eid, outcome, details):
+        """Terminal failure: stop re-sending this event on every poll tick (blind retries are forbidden)."""
+        with self.lock:
+            self.s["failed"][eid] = outcome
+            self.s.get("pending", {}).pop(eid, None)
+            self.save()
+        self.emit("ERROR", outcome, details, eid)
 
     # ---------- listener ----------
     def step(self):
@@ -335,26 +383,28 @@ class Agent:
             self.flush_evidence()
             return "FINISHED"
         st, sess, _ = self.client.session()
-        if st != 200 or not sess:
+        if st != 200 or not isinstance(sess, dict) or not sess.get("phase"):
             self.s["state"] = "POLL_ERROR"
             return None
-        if sess.get("session_id") and not self.session_id:
-            self.session_id = sess["session_id"]
+        if sess.get("session_id"):
+            self.session_id = sess["session_id"]          # the server's session is authoritative for predictions and evidence
         ph = sess["phase"]
         self.s["state"] = ph
         if sess.get("poll_seconds"):                     # server interval wins over the POLL_SECONDS fallback
             self.poll = float(sess["poll_seconds"])
         eid = sess.get("event_id")
         if ph == "OPEN" and eid:
-            if eid in self.s["accepted"]:
+            if eid in self.s["accepted"] or eid in self.s["failed"]:
                 pass
+            elif not (sess.get("as_of") and sess.get("next_session") and sess.get("session_id")):
+                self.emit("ERROR", "OPEN_SESSION_INCOMPLETE", {"keys": sorted(k for k, v in sess.items() if v)}, eid)
             elif eid in self.s.get("pending", {}):          # crash between persist and receipt: identical retry
                 self._submit(sess, self.s["pending"][eid], time.time())
             else:
-                self.process_event(sess)
+                self._guarded_event(sess)
         elif ph == "FINISHED":
             st2, b, _ = self.client.bars(self.bars_limit)
-            if st2 == 200 and b and b.get("bars"):
+            if st2 == 200 and isinstance(b, dict) and b.get("bars"):
                 clean, _ = data.validate_bars(b["bars"], as_of=b.get("as_of"))
                 self.hist = pd.concat([self.hist, clean]).drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
                 self._mature()
@@ -363,6 +413,20 @@ class Agent:
         self.flush_evidence()
         self.save()
         return ph
+
+    def _guarded_event(self, sess):
+        """Any unexpected failure inside the pipeline still ends in a justified abstention, never a silent miss."""
+        try:
+            self.process_event(sess)
+        except Exception as e:
+            eid = sess["event_id"]
+            try:
+                self.emit("ERROR", "EVENT_EXCEPTION", {"error": repr(e)[:300]}, eid)
+                if eid not in self.s["accepted"] and eid not in self.s.get("pending", {}) and eid not in self.s["failed"]:
+                    reason = "INSUFFICIENT_DATA" if self.cur_sha else "INVALID_DATA"
+                    self._abstain(sess, reason, self.cur_sha, time.time())
+            except Exception:
+                pass
 
     def run_forever(self, stop=None):
         while not (stop and stop.is_set()):

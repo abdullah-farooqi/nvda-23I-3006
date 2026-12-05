@@ -1,7 +1,6 @@
 import joblib
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
-import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss
 from sklearn.pipeline import make_pipeline
