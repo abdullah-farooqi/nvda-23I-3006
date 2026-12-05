@@ -1,4 +1,7 @@
-.venv/
-venv/
 data/all_stocks_5yr.csv
 .env
+evidence/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
