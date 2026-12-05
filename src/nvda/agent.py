@@ -1,6 +1,6 @@
 """Operational agent. Policy per OPEN event: fetch -> validate -> drift -> (retrain request) -> predict -> persist -> submit.
 Every step is a tool call recorded to agent_events.jsonl (and queued to the central evidence endpoint in replay)."""
-import json, os, threading, time, uuid
+import json, os, re, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -83,8 +83,8 @@ class Agent:
     # ---------- model lifecycle ----------
     def _boot_model(self):
         m = self.s["model"]
-        if m and Path(m["path"]).exists():
-            self.model = ML.load(m["path"])
+        if m and (self.ev / m["path"]).exists():
+            self.model = ML.load(self.ev / m["path"])
         else:
             self.s["model"] = None
             self.retrain("initial", initial=True)
@@ -105,12 +105,13 @@ class Agent:
                 self.s["retrain_pending"] = trigger      # resume automatically when more data arrives
                 self.save()
             return False
+        ev_model = info.pop("eval_model")      # fitted WITHOUT the holdout: honest gate input
         h = (info.pop("holdout_X"), info.pop("holdout_y"), info.pop("prior_y"))
         dsha = data.canonical_sha256(df.to_dict("records"))
         run_id = self._mlflow(info, dsha, trigger)
         self.emit("TRAIN", "OK", {"trigger": trigger, "data_sha256": dsha, "label_cutoff": info["trained_through"],
                                   "rows": len(df), "mlflow_run_id": run_id, "metrics": {k: info[k] for k in ("brier", "baseline_brier", "accuracy", "n")}})
-        ok, gd = ML.gate(cand, None if initial else inc, h)
+        ok, gd = ML.gate(ev_model, None if initial else inc, h, initial)
         self.emit("QUALITY_CHECK", "PASS" if ok else "FAIL", {**gd, "trigger": trigger, "incumbent": (self.s["model"] or {}).get("version")})
         if not ok:
             M.RETRAIN.labels("rejected").inc()
@@ -126,10 +127,11 @@ class Agent:
         old = self.s["model"]
         with self.lock:
             self.model = cand
-            self.s["model"] = {"version": ver, "path": path, "sha256": sha, "trained_through": info["trained_through"],
+            self.s["model"] = {"version": ver, "path": f"models/{ver}.joblib", "sha256": sha, "trained_through": info["trained_through"],
                                "mlflow_run_id": run_id, "data_sha256": dsha, "metrics": {k: info[k] for k in ("brier", "baseline_brier", "accuracy", "n")}}
             self.s["retrain_pending"] = None
             self.save()
+        self._tag_promoted(run_id, path, ver)
         (self.ev / "model_manifest.json").write_text(json.dumps(self.s["model"], indent=2))
         M.RETRAIN.labels("promoted").inc()
         M.MODEL_INFO.labels(ver).set(1)
@@ -139,14 +141,32 @@ class Agent:
                                           "new_version": ver, "new_sha256": sha, "serving": True}, model_version=ver)
         return True
 
+    def _dvc_md5(self):
+        p = Path(self.dataset + ".dvc")
+        m = re.search(r"md5:\s*(\w+)", p.read_text()) if p.exists() else None
+        return m.group(1) if m else None
+
+    def _tag_promoted(self, run_id, path, ver):
+        if not run_id:
+            return
+        try:
+            import mlflow
+            mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{self.ev}/mlflow.db"))
+            c = mlflow.MlflowClient()
+            c.set_tag(run_id, "promoted", "true")
+            c.set_tag(run_id, "model_version", ver)
+            c.log_artifact(run_id, path)
+        except Exception as e:
+            self.emit("ERROR", "MLFLOW_TAG_FAILED", {"error": str(e)[:200]})
+
     def _mlflow(self, info, dsha, trigger):
         try:
             import mlflow
             mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{self.ev}/mlflow.db"))
             mlflow.set_experiment("nvda")
             with mlflow.start_run(run_name=trigger) as r:
-                mlflow.log_params({"model": "logistic_regression", "C": 0.1, "trigger": trigger, "data_sha256": dsha,
-                                   "trained_through": info["trained_through"], "dvc_rev": os.getenv("DVC_REV", "working")})
+                mlflow.log_params({"model": "logistic_regression", "C": ML.C, "trigger": trigger, "data_sha256": dsha,
+                                   "trained_through": info["trained_through"], "dvc_md5": self._dvc_md5()})
                 mlflow.log_metrics({k: info[k] for k in ("brier", "baseline_brier", "accuracy", "logloss")})
                 return r.info.run_id
         except Exception as e:   # tracking must never break serving

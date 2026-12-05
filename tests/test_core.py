@@ -59,7 +59,8 @@ def test_hash_stable_and_order_independent(df):
 
 
 def test_promotion_and_fallback(df):
-    inc, info = model.train(df)
+    _, info = model.train(df)
+    inc = info["eval_model"]
     h = (info["holdout_X"], info["holdout_y"], info["prior_y"])
     ok, d = model.gate(inc, None, h)                    # no incumbent: only baseline test
     assert "candidate_brier" in d
