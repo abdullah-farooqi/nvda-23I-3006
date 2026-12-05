@@ -17,6 +17,14 @@ Offline vs replay is only `DATA_MODE` in `.env`; replay needs `MARKET_API_URL`, 
 | :9093 | Alertmanager (-> Slack) |
 | :3001 | Grafana (dashboard "NVDA Market Intelligence") |
 
+## For the evaluator: how to run and inspect
+The service never needs inbound access. In replay it only makes outbound, authenticated GET/POST calls to `MARKET_API_URL`.
+1. Clone the repository and copy your `.env` (`ROLL_NO`, `DATA_MODE=replay`, `MARKET_API_URL`, `MARKET_API_TOKEN`, `SESSION_ID`, optional `SLACK_WEBHOOK_URL`) into the repo root.
+2. `docker compose up --build -d` starts the app, Prometheus, Alertmanager and Grafana. The listener starts by itself. Do not use `docker compose down -v`: the named volume `evidence` holds receipts and traces.
+3. Inspect: `docker compose ps`, `docker compose logs app`, `curl localhost:8000/agent/status`, `/prediction/latest`, `/metrics`; Grafana on port 3001, Prometheus on 9090.
+4. Evidence on the volume: `predictions.jsonl`, `agent_events.jsonl`, `agent_receipts.jsonl`, `snapshots/` (raw received data), `models/` (artifacts), `model_manifest.json`. After the replay, `sh scripts/export_evidence.sh` copies them to `evidence/replay/`.
+A prebuilt image is published to GHCR by the CI workflow (`.github/workflows/ci.yml`) on every push to `main`.
+
 ## Test / train
 `make test` (pytest in the container) and `make train` (train + gate on `DATASET_PATH`). Locally: `PYTHONPATH=src pytest tests`.
 `PYTHONPATH=src python scripts/mlflow_runs.py` regenerates the MLflow lineage (v1 -> v2 snapshot) in `evidence/`.
