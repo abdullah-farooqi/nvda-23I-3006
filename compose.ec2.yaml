@@ -1,0 +1,5 @@
+# EC2 (1 GB box): use the image CI already built and published, instead of building here (a build can run out of memory).
+# docker compose -f compose.yaml -f compose.ec2.yaml pull app && docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build
+services:
+  app:
+    image: ghcr.io/abdullah-farooqi/nvda-23i-3006:latest
