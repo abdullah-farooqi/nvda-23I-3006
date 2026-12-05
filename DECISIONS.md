@@ -84,3 +84,21 @@ Walk-forward on the real NVDA CSV (retrain every 20 rows from row 500, 758 out-o
 - **Training data:** every retrain trains on the merged history, which already contains the incoming snapshot. Triggers: new drift alert, blocked-and-resumed attempts, every 20 events while drift persists, restated history.
 - **Verified:** 189 unit tests; `scripts/verify_remote.py` (13 scenarios) against a mock on the host reached by LAN IP: instructor down at boot, auto-recovery, five releases, malformed bar, 503 retries, volume shift (restated + drift + retrain + gate), container restart mid-session, all five alert types, Slack delivery, FINISHED.
 - **Limit:** tested only against our mock of the contract. If the server releases dates faster than `poll_seconds`, intermediate events are missed (nothing in the contract lets us fetch a past event).
+
+## Dataset versions for drift testing (v7)
+`scripts/drift_versions.py` builds 11 deterministic versions of the real series (`data/drift/*.csv`, hashes in `manifest.json`). Each applies ONE known change to the last 120 bars, starting 30 bars into the replay window, and states in the code whether it must be detected. The check releases bars one at a time (like a replay) and records the first detection and any alarm before the change; `--e2e` replays every version through the whole agent.
+
+| version | change | data drift | delay after change |
+|---|---|---|---|
+| v00 control | none | no | - |
+| v01 / v03 | volume x30 / volume x0.05 | yes | 23 bars |
+| v02 | volume ramp 1x to 10x | yes | 33 bars |
+| v04 | volatility x3 | yes | 57 bars |
+| v05 | volatility x0.3 | yes | 24 bars |
+| v06 / v07 | +3% / +1% extra daily return | yes | 13 / 24 bars |
+| v07b | +0.3% extra daily return | no (inside normal noise, by design) | - |
+| v08 | one-day 2x price jump | no, warning only | - |
+| v09 | 12 malformed rows | no, validation failures | - |
+
+End to end (119 events per version): every event got an accepted prediction; drifting versions raised drift, requested retrains (2 to 4) and recorded gate outcomes; the control and v07b had no retrain; v09 gave 12 justified abstentions and 85 `VALIDATE FAIL` events and no drift, as the spec requires (malformed data is a quality issue, not drift).
+**Limits:** detection needs the 30-bar window to fill, so delay is 13 to 57 bars; a small slow shift (v07b) is deliberately ignored because the thresholds were set for zero false alarms on 5 years of real data (peak statistic on the clean control is 0.575 against thresholds of 0.40/0.65/0.75).

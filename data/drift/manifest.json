@@ -1,0 +1,90 @@
+{
+ "v00_clean_control": {
+  "file": "v00_clean_control.csv",
+  "sha256": "7d6111d0d9ec78b6b310038e1a65dd78ac76769dde5d3c96e46cdef531e17d48",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "unchanged series: must not alarm",
+  "expect_data_drift": false
+ },
+ "v01_volume_step_x30": {
+  "file": "v01_volume_step_x30.csv",
+  "sha256": "c53b1f61ef6aab1c5a32ad113d38fcdf5b8223723524695a31ac8346fc0e05f7",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "volume jumps 30x and stays",
+  "expect_data_drift": true
+ },
+ "v02_volume_ramp_x10": {
+  "file": "v02_volume_ramp_x10.csv",
+  "sha256": "e1d331488a42441f05bde8e05c71bdf628ea2907b517d63911fcd18a8dab923e",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "volume ramps 1x to 10x over 60 bars",
+  "expect_data_drift": true
+ },
+ "v03_volume_collapse": {
+  "file": "v03_volume_collapse.csv",
+  "sha256": "f011f51cb7e4b9823ed235a47982e5dc2175cf28cb833f87e7b73cf7656c4459",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "liquidity collapse: volume 5% of normal",
+  "expect_data_drift": true
+ },
+ "v04_volatility_x3": {
+  "file": "v04_volatility_x3.csv",
+  "sha256": "9020ef0ec66a248090470a4e19568bf42e420dc94e692c00dec7ac6a4b9aedd5",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "daily returns 3x as volatile",
+  "expect_data_drift": true
+ },
+ "v05_quiet_regime_x0.3": {
+  "file": "v05_quiet_regime_x0.3.csv",
+  "sha256": "24d930e543a9b4f36b82cbbe7e7a4bcea12c3ba1d0e8a19aa07f9caf31aa0d33",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "returns 0.3x as volatile (calm market)",
+  "expect_data_drift": true
+ },
+ "v06_bull_drift_+3pct": {
+  "file": "v06_bull_drift_+3pct.csv",
+  "sha256": "e95ab1acc1479c850848326ee190008a55765f6625e0eb792ad88a1cfc72d6dc",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "every day gains an extra 3% (strong trend regime)",
+  "expect_data_drift": true
+ },
+ "v07_bull_drift_+1pct": {
+  "file": "v07_bull_drift_+1pct.csv",
+  "sha256": "adc75238bb95f3f4c2aa5e30c014de96a9c252b1251f969e37081ffb904e5257",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "extra 1%/day (about 250%/year): a persistent trend, detected",
+  "expect_data_drift": true
+ },
+ "v07b_bull_drift_+0.3pct": {
+  "file": "v07b_bull_drift_+0.3pct.csv",
+  "sha256": "d3ec8b3295d573e3f3fd07e53a53bfc20669f15eb238e12971e6a899683c3643",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "extra 0.3%/day (0.1 sigma): inside normal noise, documented NOT detected",
+  "expect_data_drift": false
+ },
+ "v08_price_level_x2_jump": {
+  "file": "v08_price_level_x2_jump.csv",
+  "sha256": "6c1fc40e906d1e2abf1c2815eac1c5983d668e35005e7b82dffee10d5259bcea",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "one-day 2x price jump (unadjusted split): a warning, not distribution drift",
+  "expect_data_drift": false
+ },
+ "v09_dirty_rows": {
+  "file": "v09_dirty_rows.csv",
+  "sha256": "d57a71b0e4978955cbe89aebf8ee19fb27bcf13e40ef30203493902d2daa4b53",
+  "rows": 1259,
+  "change_row": 1169,
+  "what": "12 malformed rows: data-quality failure, never counted as drift",
+  "expect_data_drift": false
+ }
+}

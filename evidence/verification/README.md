@@ -32,3 +32,6 @@ Note: the "Serving model" panel can list two versions for up to 5 minutes after 
 
 ## Remote-style live check (`remote_report.json`)
 Mock instructor on the host, app container reaching it by LAN IP, no triggers on the app (`scripts/verify_remote.py`, `compose.remote.yaml`): 13/13 passed. Covers instructor down at boot then auto-recovery, five date releases, malformed bar, 503 retries, volume shift (restated history + drift + retrain + gate), container restart mid-session, `DataQualityFailure`/`DataQualityChanged`/`DriftDetected`/`SubmissionFailures` alerts, Alertmanager to Slack (0 failed) and FINISHED.
+
+## Dataset versions for drift (`drift_versions.json`, `data/drift/`)
+11 labelled versions of the dataset (volume step/ramp/collapse, volatility up/down, return drift large/small, price jump, malformed rows, clean control). All behave as documented, see DECISIONS.md section v7. Regenerate and check with `PYTHONPATH=src python scripts/drift_versions.py [--e2e]`.
