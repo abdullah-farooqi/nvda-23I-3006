@@ -378,7 +378,13 @@ Verified live: all five alert types reached firing, Alertmanager delivered to Sl
 
 **Option C: public URL.** Section 1. Opt-in profile.
 
-**Running on a cloud machine such as EC2.** Not required (the service only makes outbound calls) but suitable for uptime. Use at least 2 GB of memory and 20 GB of disk, because building the image on a 1 GB machine is likely to run out of memory. Give it a fixed (Elastic) IP, open only port 22 to your address and port 8000 if you want the API reachable, install Docker, clone, create `.env` by hand, and run the same command. Run the replay on one machine only. Not verified: I have not run this on an EC2 instance.
+**Running on a cloud machine (EC2, Amazon Linux 2023).** Not required, because the service only makes outbound calls, but it gives 24/7 uptime. A 1 GB machine (`t3.micro`) cannot reliably build the image, so the setup uses the image that CI already published to GHCR (public, no login needed) through `compose.ec2.yaml`, and adds a 2 GB swap file. In the instance's browser terminal (EC2 Instance Connect, or SSH if the instance has a key pair):
+```
+curl -fsSL https://raw.githubusercontent.com/abdullah-farooqi/nvda-23I-3006/main/scripts/ec2_setup.sh -o ec2_setup.sh
+ROLL_NO=23I-3006 SLACK_WEBHOOK_URL='<your webhook>' sh ec2_setup.sh
+```
+The script installs Docker and the compose plugin, clones the repository, writes `.env` (mode 600, values never printed), pulls the image, starts the stack and waits for `/ready`. For replay, edit `.env` (`DATA_MODE=replay`, `MARKET_API_URL`, `MARKET_API_TOKEN`, `SESSION_ID`) and run `sudo docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build`. In the security group, allow inbound TCP 8000 (to the instructor, or anywhere), and keep 22 limited to your own address. Prometheus, Alertmanager and Grafana stay on localhost; reach them with an SSH tunnel. Give the instance an Elastic IP, otherwise its address changes whenever it is stopped. Run the replay on one machine only.
+Verified: the published image, pulled without login, starts from a fresh clone with no CSV and reports ready. Not verified: the script itself on a real Amazon Linux 2023 instance, and the swap and compose-plugin steps.
 
 **Kubernetes (optional bonus).** `k8s/app.yaml` has a deployment with probes, a service, a secret for the roll number and a horizontal autoscaler. Written, not run on a cluster. Replace `ROLL_NO: "REPLACE"` before use.
 
