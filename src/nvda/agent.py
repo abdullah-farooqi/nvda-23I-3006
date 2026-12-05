@@ -9,6 +9,10 @@ import pandas as pd
 from . import data, drift, metrics as M, model as ML
 
 
+FLUSH_PER_TICK = 3
+RETRAIN_EVERY = 20   # events: retry retraining while a drift alert stays active (e.g. after a rejection)
+
+
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -39,6 +43,8 @@ class Agent:
             self.hist = pd.read_csv(hp)
         self.dataset = dataset
         self.model = None
+        self.cur_event = None
+        self.training = False
         self.latest_payload = None
         self._boot_model()
 
@@ -49,9 +55,12 @@ class Agent:
             tmp.write_text(json.dumps(self.s, allow_nan=False))
             os.replace(tmp, self.sf)
 
-    def emit(self, action, outcome, details, event_id=None, model_version="__cur__"):
-        """Local trace + queue for central evidence. Never blocks the submit path."""
+    def emit(self, action, outcome, details, event_id="__cur__", model_version="__cur__"):
+        """Local trace + queue for central evidence. Never blocks the submit path.
+        event_id defaults to the event being processed/triggering (None only for session-level actions)."""
         with self.lock:
+            if event_id == "__cur__":
+                event_id = self.cur_event
             mv = (self.s["model"] or {}).get("version") if model_version == "__cur__" else model_version
             self.s["seq"] += 1
             eid = f"{event_id or 'session'}-{action.lower()}-{self.s['seq']}"[:128]
@@ -68,7 +77,7 @@ class Agent:
     def flush_evidence(self):
         if self.mode != "replay":
             return
-        for env in list(self.s["outbox"]):
+        for env in list(self.s["outbox"])[:FLUSH_PER_TICK]:    # cap: a slow evidence API must not delay the next event
             st, body, hd = self.client.post_event(env)
             jl(self.ev / "agent_receipts.jsonl", {"timestamp_utc": now(), "payload": env, "http_status": st,
                                                     "receipt": body if st in (200, 201) else None,
@@ -94,7 +103,16 @@ class Agent:
     def retrain(self, trigger, initial=False):
         """Train candidate, gate against incumbent, promote or reject. Records every step."""
         with self.lock:
+            if self.training:
+                return False
+            self.training = True
             df = self.hist.copy()
+        try:
+            return self._retrain(df, trigger, initial or self.model is None)
+        finally:
+            self.training = False
+
+    def _retrain(self, df, trigger, initial):
         inc = self.model
         try:
             cand, info = ML.train(df)
@@ -198,6 +216,7 @@ class Agent:
     def process_event(self, sess):
         t0 = time.time()
         eid, asof = sess["event_id"], sess["as_of"]
+        self.cur_event = eid
         st, body, _ = self.client.bars(self.bars_limit)
         if st != 200 or not body:
             return False
@@ -215,7 +234,7 @@ class Agent:
         if issues:
             M.VALID_FAIL.inc(len(issues))
         self.emit("VALIDATE", "FAIL" if issues else "OK", {"issues": issues[:20], "n_issues": len(issues)}, eid)
-        if issues and (clean.empty or clean["date"].iloc[-1] != asof):
+        if clean.empty or clean["date"].iloc[-1] != asof:   # also catches a snapshot that stops before as_of
             return self._abstain(sess, "INVALID_DATA", dsha, t0)
         # snapshot authoritative for covered dates; keep older valid local history outside them
         lo = min((b.get("date") for b in raw if isinstance(b.get("date"), str)), default=asof)
@@ -231,9 +250,12 @@ class Agent:
         did = self.emit("DRIFT_CHECK", "DETECTED" if detected else "CLEAR", {"data": dd, "performance": dp, "detected": detected}, eid)
         new_alert = detected and not self.s["drift_active"]
         self.s["drift_active"], self.s["drift_detected"] = detected, detected
-        if new_alert or self.s["retrain_pending"]:
+        streak = self.s["drift_streak"] = self.s.get("drift_streak", 0) + 1 if detected else 0
+        if new_alert or self.s["retrain_pending"] or (detected and streak % RETRAIN_EVERY == 0):
             self._request_retrain(did)
         # predict
+        if self.model is None:
+            return self._abstain(sess, "MODEL_UNAVAILABLE", dsha, t0)
         try:
             p = ML.predict_proba_up(self.model, self.hist)
         except Exception as e:
@@ -286,7 +308,10 @@ class Agent:
             if st in (401, 403, 409, 422):               # config / contract / closed: do not blindly retry
                 self.emit("ERROR", f"SUBMIT_{st}", {"body": str(body)[:200]}, eid)
                 return True
-            wait = float(hd.get("retry-after", 1)) if st == 429 else 1.0
+            try:
+                wait = float(hd.get("retry-after", 1)) if st == 429 else 1.0
+            except ValueError:                       # HTTP-date form: fall back
+                wait = 1.0
             if deadline and datetime.now(timezone.utc).timestamp() + wait > deadline.timestamp():
                 self.emit("ERROR", "SUBMIT_DEADLINE", {"attempts": n}, eid)
                 return True
@@ -294,7 +319,15 @@ class Agent:
 
     # ---------- listener ----------
     def step(self):
-        """One poll tick. Returns the session phase."""
+        """One poll tick. Returns the session phase. Holds the lock so the retrain thread never saves mid-mutation."""
+        with self.lock:
+            return self._step()
+
+    def _step(self):
+        if self.s.get("settled") and self.s["settled"] == self.session_id:   # FINISHED handled: only deliver evidence
+            self.poll = max(self.poll, 15)
+            self.flush_evidence()
+            return "FINISHED"
         st, sess, _ = self.client.session()
         if st != 200 or not sess:
             self.s["state"] = "POLL_ERROR"
@@ -321,6 +354,8 @@ class Agent:
                 if lo:
                     self.hist = pd.concat([self.hist[self.hist["date"] < lo], clean]).sort_values("date").reset_index(drop=True)
                 self._mature()
+                self.s["settled"] = sess["session_id"]
+                self.poll = max(self.poll, 15)             # nothing left to predict; slow, evidence-only polling
         self.flush_evidence()
         self.save()
         return ph

@@ -1,8 +1,10 @@
 data/all_stocks_5yr.csv
 .env
+evidence/history.csv
+evidence/state.json
+mlruns/
+*.pyc
 __pycache__/
 .pytest_cache/
 .venv/
 venv/
-evidence/state.json
-evidence/history.csv

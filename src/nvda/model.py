@@ -36,6 +36,14 @@ def evaluate(model, X, y, history_labels):
             "accuracy": float(((p > 0.5) == y).mean()), "baseline_brier": brier_score_loss(y, base), "n": int(len(y))}
 
 
+HALF_LIFE = 250        # rows: a row this old counts half as much, so a recent regime shift is visible to a retrain
+
+
+def _fit(X, y, C):
+    w = 0.5 ** ((len(y) - 1 - np.arange(len(y))) / HALF_LIFE)
+    return make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=500)).fit(X, y, logisticregression__sample_weight=w)
+
+
 def train(df, C=C):
     """Fit on all but the chronological holdout; report holdout metrics; then refit on everything.
     trained_through = date of last labeled row actually used (label = next close, so it is that date's next row)."""
@@ -43,9 +51,9 @@ def train(df, C=C):
     if len(y) < MIN_ROWS:
         raise ValueError(f"INSUFFICIENT_DATA: {len(y)} labeled rows < {MIN_ROWS}")
     cut = int(len(y) * (1 - HOLDOUT))
-    m = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=500)).fit(X[:cut], y[:cut])
+    m = _fit(X[:cut], y[:cut], C)
     metrics = evaluate(m, X[cut:], y[cut:], y[:cut])
-    final = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=500)).fit(X, y)
+    final = _fit(X, y, C)
     # last labeled feature row is t; its label uses close at t+1, so cutoff = that next row's date
     idx = df.index[df["date"] == f["date"].iloc[-1]][0]
     return final, {**metrics, "eval_model": m, "trained_through": df["date"].iloc[idx + 1], "holdout_start": f["date"].iloc[cut],

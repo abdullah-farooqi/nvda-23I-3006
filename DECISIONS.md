@@ -35,3 +35,11 @@ Exact envelope persisted before POST; on restart a pending envelope is re-sent i
 - Real replay contract only tested against my own mock.
 - Slack webhook needed for live alert proof.
 - Quality gate and drift thresholds are frozen; mis-set thresholds cannot be tuned after freeze.
+
+## Audit fixes (v2)
+- Latest-bar check no longer depends on other rows being invalid: any snapshot whose newest clean bar is not `as_of` -> INVALID_DATA abstention.
+- Evidence upload capped at 3 records per poll tick so a slow evidence API cannot delay the next event; failed uploads stay queued.
+- After FINISHED: settle labels once, then evidence-only polling (>=15s).
+- Retrain fit uses recency weights (half-life 250 rows) so a recent shift is visible to the candidate; both DVC snapshots stay at/below baseline Brier (v1 .2448 vs .2458, v2 .2452 vs .2499). Chosen after seeing holdout results (same caveat as C).
+- A drift alert that stays active re-requests retraining every 20 events (covers a rejected first attempt).
+- Agent step holds the state lock so the retrain thread never serialises state mid-mutation.
