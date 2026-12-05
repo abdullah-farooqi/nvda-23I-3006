@@ -110,3 +110,9 @@ def test_public_url_script_runs_under_set_u_without_env_vars():
     import subprocess
     t = (ROOT / "scripts" / "public_url.sh").read_text()
     assert "set -eu" in t and "$EXTRA" not in t.replace("${EXTRA:-}", "")     # every optional var must be defaulted
+
+
+def test_make_test_mounts_the_repo_because_the_image_lacks_deploy_files():
+    mk = (ROOT / "Makefile").read_text()
+    line = [l for l in mk.splitlines() if "pytest" in l][0]
+    assert '$(CURDIR):/app' in line and "tests" in line          # test_deploy/test_drift_versions read compose.yaml, scripts/, monitoring/
